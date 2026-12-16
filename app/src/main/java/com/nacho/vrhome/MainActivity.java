@@ -9,6 +9,18 @@ import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.SharedPreferences;
 import android.webkit.RenderProcessGoneDetail;
 import android.widget.Toast;
@@ -116,6 +128,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             }
         });
 
+        initUsb();
         web.loadUrl("file:///android_asset/index.html");
     }
 
@@ -144,6 +157,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     protected void onResume() {
         super.onResume();
+        usbAsked = false;
         web.onResume();
         if (pageReady) findPad();
     }
@@ -152,7 +166,155 @@ public class MainActivity extends Activity implements SensorEventListener {
     protected void onPause() {
         super.onPause();
         stopPad();
+        stopUsb();
         web.onPause();
+    }
+
+
+    // ---------- DualSense por cable USB (OTG): lectura directa del giroscopio, botones y sticks ----------
+
+    private static final String ACTION_USB = "com.nacho.vrhome.USB_PERMISSION";
+    private UsbManager usbMgr;
+    private UsbDeviceConnection usbConn = null;
+    private volatile boolean usbRun = false;
+    private Thread usbThread = null;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private boolean usbAsked = false;
+
+    private final BroadcastReceiver usbRx = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) {
+            if (!ACTION_USB.equals(i.getAction())) return;
+            UsbDevice d = i.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+            boolean ok = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
+            if (ok && d != null) startUsb(d);
+            else js("window.__nativeStatus && __nativeStatus(" + q("Permiso USB rechazado: tocá Permitir cuando Android pregunte") + ", false)");
+        }
+    };
+
+    private void initUsb() {
+        usbMgr = (UsbManager) getSystemService(Context.USB_SERVICE);
+        IntentFilter f = new IntentFilter(ACTION_USB);
+        if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(usbRx, f, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(usbRx, f);
+        uiHandler.postDelayed(usbPoll, 1500);
+    }
+
+    private final Runnable usbPoll = new Runnable() {
+        @Override
+        public void run() {
+            try { if (usbConn == null && padGyro == null) findUsb(); } catch (Throwable ignored) { }
+            uiHandler.postDelayed(this, 2000);
+        }
+    };
+
+    private void findUsb() {
+        if (usbMgr == null) return;
+        for (UsbDevice d : usbMgr.getDeviceList().values()) {
+            if (d.getVendorId() != 0x054c) continue;
+            if (d.getProductId() != 0x0ce6 && d.getProductId() != 0x0df2) continue; // DualSense y DualSense Edge
+            if (usbMgr.hasPermission(d)) { startUsb(d); return; }
+            if (!usbAsked) {
+                usbAsked = true;
+                Intent in = new Intent(ACTION_USB).setPackage(getPackageName());
+                PendingIntent pi = PendingIntent.getBroadcast(this, 0, in, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                usbMgr.requestPermission(d, pi);
+            }
+            return;
+        }
+        usbAsked = false;
+    }
+
+    private void stopUsb() {
+        usbRun = false;
+        if (usbConn != null) { try { usbConn.close(); } catch (Throwable ignored) { } }
+        usbConn = null;
+    }
+
+    private void startUsb(UsbDevice d) {
+        if (usbConn != null) return;
+        UsbDeviceConnection c = usbMgr.openDevice(d);
+        if (c == null) { js("window.__nativeStatus && __nativeStatus(" + q("No pude abrir el control por USB") + ", false)"); return; }
+        UsbInterface hidIf = null; UsbEndpoint ep = null;
+        for (int i = 0; i < d.getInterfaceCount() && ep == null; i++) {
+            UsbInterface itf = d.getInterface(i);
+            if (itf.getInterfaceClass() != UsbConstants.USB_CLASS_HID) continue;
+            for (int k = 0; k < itf.getEndpointCount(); k++) {
+                UsbEndpoint e = itf.getEndpoint(k);
+                if (e.getDirection() == UsbConstants.USB_DIR_IN && e.getType() == UsbConstants.USB_ENDPOINT_XFER_INT) { hidIf = itf; ep = e; break; }
+            }
+        }
+        if (ep == null || !c.claimInterface(hidIf, true)) {
+            c.close();
+            js("window.__nativeStatus && __nativeStatus(" + q("No pude leer el control por USB (interfaz no disponible)") + ", false)");
+            return;
+        }
+        usbConn = c; usbRun = true;
+        final UsbEndpoint fep = ep; final UsbDeviceConnection fc = c;
+        js("window.__nativeStatus && __nativeStatus(" + q("DualSense por USB") + ", true)");
+        usbThread = new Thread(() -> usbLoop(fc, fep), "dualsense-usb");
+        usbThread.start();
+    }
+
+    private static final int[] BTN_KEYS = {96, 97, 99, 100, 102, 103, 104, 105, 109, 108, 106, 107}; // A,B,X,Y,L1,R1,L2,R2,Select,Start,L3,R3
+    private int prevMask = 0;
+
+    private void usbLoop(UsbDeviceConnection c, UsbEndpoint ep) {
+        byte[] b = new byte[Math.max(64, ep.getMaxPacketSize())];
+        long last = 0, lastPush = 0;
+        float ax = 0, ay = 0, az = 0, at = 0;
+        final float K = (float) (Math.PI / 180.0 / 16.4);
+        while (usbRun) {
+            int n = c.bulkTransfer(ep, b, b.length, 200);
+            if (n < 0) { if (!usbRun) break; continue; }
+            if (n < 22 || (b[0] & 0xff) != 0x01) continue;
+            long now = System.nanoTime();
+            float gx = (short) ((b[16] & 0xff) | (b[17] << 8)) * K;
+            float gy = (short) ((b[18] & 0xff) | (b[19] << 8)) * K;
+            float gz = (short) ((b[20] & 0xff) | (b[21] << 8)) * K;
+            if (last != 0) {
+                float dt = (now - last) / 1.0e9f;
+                if (dt > 0f && dt < 0.1f) { ax += gx * dt; ay += gz * dt; az += gy * dt; at += dt; } // ejes ordenados como los de Android: yaw en la 3.ª posicion
+            }
+            last = now;
+            // botones: byte 8 (cruceta y figuras), 9 (gatillos y menu), 10 (PS, touchpad)
+            int b8 = b[8] & 0xff, b9 = b[9] & 0xff;
+            int mask = 0;
+            if ((b8 & 0x20) != 0) mask |= 1;        // cruz -> A
+            if ((b8 & 0x40) != 0) mask |= 1 << 1;   // circulo -> B
+            if ((b8 & 0x10) != 0) mask |= 1 << 2;   // cuadrado -> X
+            if ((b8 & 0x80) != 0) mask |= 1 << 3;   // triangulo -> Y
+            if ((b9 & 0x01) != 0) mask |= 1 << 4;   // L1
+            if ((b9 & 0x02) != 0) mask |= 1 << 5;   // R1
+            if ((b9 & 0x04) != 0) mask |= 1 << 6;   // L2
+            if ((b9 & 0x08) != 0) mask |= 1 << 7;   // R2
+            if ((b9 & 0x10) != 0) mask |= 1 << 8;   // crear
+            if ((b9 & 0x20) != 0) mask |= 1 << 9;   // opciones
+            if ((b9 & 0x40) != 0) mask |= 1 << 10;  // L3
+            if ((b9 & 0x80) != 0) mask |= 1 << 11;  // R3
+            int diff = mask ^ prevMask;
+            if (diff != 0) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < BTN_KEYS.length; i++) if ((diff & (1 << i)) != 0) sb.append("window.__nativeKey&&__nativeKey(").append(BTN_KEYS[i]).append(',').append((mask & (1 << i)) != 0).append(");");
+                prevMask = mask;
+                postJs(sb.toString());
+            }
+            if (now / 1000000L - lastPush >= 12) {
+                lastPush = now / 1000000L;
+                int hat = b8 & 0x0f; float hx = 0, hy = 0;
+                if (hat == 0 || hat == 1 || hat == 7) hy = -1; else if (hat >= 3 && hat <= 5) hy = 1;
+                if (hat >= 1 && hat <= 3) hx = 1; else if (hat >= 5 && hat <= 7) hx = -1;
+                String pad = "window.__nativePad&&__nativePad(" + ((b[1] & 0xff) - 128) / 128f + "," + ((b[2] & 0xff) - 128) / 128f + ","
+                        + ((b[3] & 0xff) - 128) / 128f + "," + ((b[4] & 0xff) - 128) / 128f + "," + (b[5] & 0xff) / 255f + "," + (b[6] & 0xff) / 255f + "," + hx + "," + hy + ");";
+                String gyro = at > 0f ? "window.__nativeGyro&&__nativeGyro(" + ax + "," + ay + "," + az + "," + at + ");" : "";
+                postJs(pad + gyro);
+                ax = 0; ay = 0; az = 0; at = 0;
+            }
+        }
+    }
+
+    private void postJs(final String code) {
+        runOnUiThread(() -> js(code));
     }
 
     // ---------- giroscopio del control ----------
@@ -208,9 +370,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             padSensors.registerListener(this, padGyro, SensorManager.SENSOR_DELAY_GAME);
             js("window.__nativeStatus && __nativeStatus(" + q(padName) + ", true)");
         } else if (padSeen) {
-            js("window.__nativeStatus && __nativeStatus(" + q("Control '" + found + "' sin giroscopio visible para Android") + ", false)");
+            js("window.__nativeStatus && __nativeStatus(" + q("Android no muestra el giroscopio de '" + found + "' por Bluetooth. Conectalo con cable USB (OTG) para usarlo.") + ", false)");
         } else {
-            js("window.__nativeStatus && __nativeStatus(" + q("No hay control conectado todavia") + ", false)");
+            js("window.__nativeStatus && __nativeStatus(" + q("No hay control conectado todavia (o conectalo con cable USB OTG)") + ", false)");
         }
         if (padSeen) {
             js("window.__nativePad && __nativePad(0,0,0,0,0,0,0,0)");
@@ -283,6 +445,14 @@ public class MainActivity extends Activity implements SensorEventListener {
             return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        stopUsb();
+        uiHandler.removeCallbacksAndMessages(null);
+        try { unregisterReceiver(usbRx); } catch (Throwable ignored) { }
     }
 
     @Override
