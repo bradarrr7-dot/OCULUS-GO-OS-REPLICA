@@ -9,6 +9,9 @@ import android.hardware.SensorManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.content.SharedPreferences;
+import android.webkit.RenderProcessGoneDetail;
+import android.widget.Toast;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -40,6 +43,23 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        // Si la app se cae, guarda el error y lo muestra al abrirla de nuevo
+        final SharedPreferences sp = getSharedPreferences("crash", MODE_PRIVATE);
+        final Thread.UncaughtExceptionHandler old = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, ex) -> {
+            try {
+                StackTraceElement[] st = ex.getStackTrace();
+                String where = st.length > 0 ? st[0].toString() : "";
+                sp.edit().putString("last", ex.getClass().getSimpleName() + ": " + ex.getMessage() + " @ " + where).commit();
+            } catch (Throwable ignored) { }
+            if (old != null) old.uncaughtException(t, ex);
+        });
+        String last = sp.getString("last", null);
+        if (last != null) {
+            Toast.makeText(this, "Error anterior: " + last, Toast.LENGTH_LONG).show();
+            sp.edit().remove("last").apply();
+        }
+
         web = new WebView(this);
         setContentView(web);
 
@@ -56,6 +76,16 @@ public class MainActivity extends Activity implements SensorEventListener {
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
                 findPad();
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // El motor web se cayó (suele ser falta de memoria): no cerrar la app, recargar
+                Toast.makeText(MainActivity.this, detail.didCrash() ? "El visor se cayó, recargando..." : "Poca memoria, recargando el visor...", Toast.LENGTH_LONG).show();
+                pageReady = false;
+                try { ((android.view.ViewGroup) view.getParent()).removeView(view); view.destroy(); } catch (Throwable ignored) { }
+                recreate();
+                return true;
             }
 
             @Override
@@ -137,9 +167,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void js(String code) {
-        if (web != null && pageReady) {
-            web.evaluateJavascript(code, null);
-        }
+        try {
+            if (web != null && pageReady) web.evaluateJavascript(code, null);
+        } catch (Throwable ignored) { }
     }
 
     private static String q(String s) {
@@ -148,6 +178,10 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Busca un control con giroscopio y empieza a leerlo. */
     private void findPad() {
+        try { findPadInner(); } catch (Throwable t) { js("window.__nativeStatus && __nativeStatus(" + q("Error buscando el control: " + t) + ", false)"); }
+    }
+
+    private void findPadInner() {
         stopPad();
         String found = "";
         boolean padSeen = false;
@@ -235,6 +269,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         boolean fromPad = (e.getSource() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
                 || (e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK;
         int code = e.getKeyCode();
+        if (code == KeyEvent.KEYCODE_BACK) {
+            // El boton "atras" (o el B/Select de algunos controles) vuelve atras en el menu, no cierra la app
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() > 0) return true;
+            js("window.__nativeKey && __nativeKey(97," + (e.getAction() == KeyEvent.ACTION_DOWN ? "true" : "false") + ")");
+            return true;
+        }
         if (fromPad && (KeyEvent.isGamepadButton(code)
                 || (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT))) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() > 0) return true;
@@ -247,6 +287,6 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     @Override
     public void onBackPressed() {
-        finish();
+        js("window.__vr && __vr.ui.back()");
     }
 }
