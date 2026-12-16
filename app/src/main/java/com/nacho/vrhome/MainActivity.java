@@ -186,8 +186,26 @@ public class MainActivity extends Activity implements SensorEventListener {
             bs.setLoadWithOverviewMode(true);
             bs.setUseWideViewPort(true);
             bs.setSupportMultipleWindows(false);
-            browser.setWebViewClient(new WebViewClient());
-            browser.setWebChromeClient(new WebChromeClient());
+            // sin esto, WebView.draw() sobre un bitmap suele salir en blanco
+            browser.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            bs.setMediaPlaybackRequiresUserGesture(false);
+            bs.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
+            browser.setWebViewClient(new WebViewClient() {
+                @Override public void onReceivedError(WebView v, android.webkit.WebResourceRequest rq, android.webkit.WebResourceError er) {
+                    if (rq.isForMainFrame()) js("window.__browserStatus && __browserStatus(" + q("No cargó: " + er.getDescription()) + ")");
+                }
+                @Override public void onReceivedHttpError(WebView v, android.webkit.WebResourceRequest rq, android.webkit.WebResourceResponse rs) {
+                    if (rq.isForMainFrame() && rs.getStatusCode() >= 400) js("window.__browserStatus && __browserStatus(" + q("Error " + rs.getStatusCode() + " del sitio") + ")");
+                }
+                @Override public void onReceivedSslError(WebView v, android.webkit.SslErrorHandler h, android.net.http.SslError e) {
+                    h.cancel(); js("window.__browserStatus && __browserStatus('Error de seguridad (SSL) en el sitio')");
+                }
+            });
+            browser.setWebChromeClient(new WebChromeClient() {
+                @Override public void onProgressChanged(WebView v, int p) {
+                    if (p < 100) js("window.__browserStatus && __browserStatus('Cargando " + p + "%')");
+                }
+            });
             // debajo del visor (index 0), tamano fijo; el visor lo tapa pero sigue dibujando
             root.addView(browser, 0, new FrameLayout.LayoutParams(BW, BH));
             browser.measure(View.MeasureSpec.makeMeasureSpec(BW, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(BH, View.MeasureSpec.EXACTLY));
