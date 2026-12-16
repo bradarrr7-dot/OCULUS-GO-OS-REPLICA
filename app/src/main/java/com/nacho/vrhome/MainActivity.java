@@ -129,6 +129,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         });
 
         initUsb();
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface
+            public void usbRetry() { runOnUiThread(() -> { usbAsked = false; try { findUsb(); } catch (Throwable ignored) { } }); }
+        }, "OculusNative");
         web.loadUrl("file:///android_asset/index.html");
     }
 
@@ -203,7 +207,12 @@ public class MainActivity extends Activity implements SensorEventListener {
     private final Runnable usbPoll = new Runnable() {
         @Override
         public void run() {
-            try { if (usbConn == null && padGyro == null) findUsb(); } catch (Throwable ignored) { }
+            try {
+                if (usbConn == null && padGyro == null) {
+                    findUsb();
+                    js("window.__nativeStatus && __nativeStatus(" + q(padMsg + " | " + usbInfo()) + ", false)");
+                }
+            } catch (Throwable ignored) { }
             uiHandler.postDelayed(this, 2000);
         }
     };
@@ -223,6 +232,20 @@ public class MainActivity extends Activity implements SensorEventListener {
             return;
         }
         usbAsked = false;
+    }
+
+    private String padMsg = "";
+
+    private String usbInfo() {
+        if (usbMgr == null) return "USB no disponible";
+        StringBuilder sb = new StringBuilder("USB: ");
+        int n = 0;
+        for (UsbDevice d : usbMgr.getDeviceList().values()) {
+            n++;
+            sb.append(String.format("%04x:%04x", d.getVendorId(), d.getProductId())).append(usbMgr.hasPermission(d) ? "(permiso ok) " : "(sin permiso) ");
+        }
+        if (n == 0) sb.append("ningun dispositivo (revisa cable OTG)");
+        return sb.toString();
     }
 
     private void stopUsb() {
@@ -370,9 +393,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             padSensors.registerListener(this, padGyro, SensorManager.SENSOR_DELAY_GAME);
             js("window.__nativeStatus && __nativeStatus(" + q(padName) + ", true)");
         } else if (padSeen) {
-            js("window.__nativeStatus && __nativeStatus(" + q("Android no muestra el giroscopio de '" + found + "' por Bluetooth. Conectalo con cable USB (OTG) para usarlo.") + ", false)");
+            js("window.__nativeStatus && __nativeStatus(" + q(padMsg = "Android no muestra el giroscopio de '" + found + "' por Bluetooth") + ", false)");
         } else {
-            js("window.__nativeStatus && __nativeStatus(" + q("No hay control conectado todavia (o conectalo con cable USB OTG)") + ", false)");
+            js("window.__nativeStatus && __nativeStatus(" + q(padMsg = "No hay control conectado todavia") + ", false)");
         }
         if (padSeen) {
             js("window.__nativePad && __nativePad(0,0,0,0,0,0,0,0)");
