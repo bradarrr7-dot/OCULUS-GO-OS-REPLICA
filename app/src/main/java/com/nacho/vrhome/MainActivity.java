@@ -24,6 +24,11 @@ import android.os.Looper;
 import android.content.SharedPreferences;
 import android.webkit.RenderProcessGoneDetail;
 import android.widget.Toast;
+import android.widget.FrameLayout;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.util.Base64;
+import java.io.ByteArrayOutputStream;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -73,7 +78,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
 
         web = new WebView(this);
-        setContentView(web);
+        root = new FrameLayout(this);
+        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -132,8 +139,83 @@ public class MainActivity extends Activity implements SensorEventListener {
         web.addJavascriptInterface(new Object() {
             @android.webkit.JavascriptInterface
             public void usbRetry() { runOnUiThread(() -> { usbAsked = false; try { findUsb(); } catch (Throwable ignored) { } }); }
+            @android.webkit.JavascriptInterface
+            public void browserOpen(String url) { runOnUiThread(() -> { try { openBrowser(url); } catch (Throwable t) { Toast.makeText(MainActivity.this, "Navegador: " + t, Toast.LENGTH_LONG).show(); } }); }
+            @android.webkit.JavascriptInterface
+            public void browserClose() { runOnUiThread(() -> closeBrowser()); }
+            @android.webkit.JavascriptInterface
+            public void browserBack() { runOnUiThread(() -> { try { if (browser != null && browser.canGoBack()) browser.goBack(); } catch (Throwable ignored) { } }); }
+            @android.webkit.JavascriptInterface
+            public void browserScroll(double dy) { final int d = (int) dy; runOnUiThread(() -> { try { if (browser != null) browser.scrollBy(0, d); } catch (Throwable ignored) { } }); }
+            @android.webkit.JavascriptInterface
+            public void browserTap(double nx, double ny) { runOnUiThread(() -> tapBrowser((float) nx, (float) ny)); }
         }, "OculusNative");
         web.loadUrl("file:///android_asset/index.html");
+    }
+
+    // ---- Navegador flotante: un WebView oculto detras del visor; se manda una foto cada ~300 ms al panel 3D
+    private FrameLayout root;
+    private WebView browser;
+    private Bitmap shot;
+    private Canvas shotCanvas;
+    private boolean browserOn = false;
+    private static final int BW = 1024, BH = 531;
+    private final Runnable shotLoop = new Runnable() {
+        @Override public void run() {
+            if (!browserOn || browser == null) return;
+            try {
+                if (shot == null) { shot = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888); shotCanvas = new Canvas(shot); }
+                shotCanvas.drawColor(0xffffffff);
+                browser.draw(shotCanvas);
+                ByteArrayOutputStream bo = new ByteArrayOutputStream(64 * 1024);
+                shot.compress(Bitmap.CompressFormat.JPEG, 55, bo);
+                String b64 = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
+                String title = browser.getTitle() == null ? "" : browser.getTitle();
+                js("window.__browserFrame && __browserFrame('data:image/jpeg;base64," + b64 + "'," + q(browser.getUrl() == null ? "" : browser.getUrl()) + "," + q(title) + ")");
+            } catch (Throwable ignored) { }
+            uiHandler.postDelayed(this, 300);
+        }
+    };
+
+    private void openBrowser(String url) {
+        if (browser == null) {
+            browser = new WebView(this);
+            WebSettings bs = browser.getSettings();
+            bs.setJavaScriptEnabled(true);
+            bs.setDomStorageEnabled(true);
+            bs.setLoadWithOverviewMode(true);
+            bs.setUseWideViewPort(true);
+            bs.setSupportMultipleWindows(false);
+            browser.setWebViewClient(new WebViewClient());
+            browser.setWebChromeClient(new WebChromeClient());
+            // debajo del visor (index 0), tamano fijo; el visor lo tapa pero sigue dibujando
+            root.addView(browser, 0, new FrameLayout.LayoutParams(BW, BH));
+            browser.measure(View.MeasureSpec.makeMeasureSpec(BW, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(BH, View.MeasureSpec.EXACTLY));
+            browser.layout(0, 0, BW, BH);
+        }
+        browserOn = true;
+        try { browser.onResume(); } catch (Throwable ignored) { }
+        browser.loadUrl(url);
+        uiHandler.removeCallbacks(shotLoop);
+        uiHandler.postDelayed(shotLoop, 400);
+    }
+
+    private void closeBrowser() {
+        browserOn = false;
+        uiHandler.removeCallbacks(shotLoop);
+        try { if (browser != null) browser.onPause(); } catch (Throwable ignored) { }
+    }
+
+    private void tapBrowser(float nx, float ny) {
+        try {
+            if (browser == null) return;
+            float x = Math.max(0f, Math.min(1f, nx)) * (BW - 1), y = Math.max(0f, Math.min(1f, ny)) * (BH - 1);
+            long t = android.os.SystemClock.uptimeMillis();
+            MotionEvent d = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0);
+            MotionEvent u = MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0);
+            browser.dispatchTouchEvent(d);
+            uiHandler.postDelayed(() -> { try { browser.dispatchTouchEvent(u); } catch (Throwable ignored) { } }, 60);
+        } catch (Throwable ignored) { }
     }
 
     private void openExternal(String url) {
@@ -474,7 +556,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     protected void onDestroy() {
         super.onDestroy();
         stopUsb();
+        browserOn = false;
         uiHandler.removeCallbacksAndMessages(null);
+        try { if (browser != null) browser.destroy(); } catch (Throwable ignored) { }
         try { unregisterReceiver(usbRx); } catch (Throwable ignored) { }
     }
 
