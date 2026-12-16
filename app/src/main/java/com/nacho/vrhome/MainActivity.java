@@ -216,10 +216,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             browser.layout(0, 0, BW, BH);
         }
         browserOn = true;
-        try { browser.onResume(); } catch (Throwable ignored) { }
         browser.loadUrl(url);
         uiHandler.removeCallbacks(shotLoop);
         uiHandler.postDelayed(shotLoop, 400);
+        uiHandler.postDelayed(() -> js("window.__reviveSensors && __reviveSensors()"), 700);
     }
 
     // Modo oscuro para cualquier sitio: invierte colores y deja las imagenes y videos como son
@@ -233,7 +233,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void closeBrowser() {
         browserOn = false;
         uiHandler.removeCallbacks(shotLoop);
-        try { if (browser != null) browser.onPause(); } catch (Throwable ignored) { }
+        // No se llama a browser.onPause(): en algunos celulares frena los sensores (giro) de toda la app y la camara queda fija
+        try { if (browser != null) browser.loadUrl("about:blank"); } catch (Throwable ignored) { }
+        try { web.requestFocus(); } catch (Throwable ignored) { }
+        js("window.__reviveSensors && __reviveSensors()");
     }
 
     private void tapBrowser(float nx, float ny) {
