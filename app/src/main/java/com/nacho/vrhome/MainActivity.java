@@ -38,6 +38,13 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceResponse;
+import android.webkit.CookieManager;
+import java.io.ByteArrayInputStream;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * VR Home: muestra la pagina del visor dentro de un WebView y le pasa lo que el navegador no puede leer:
@@ -108,6 +115,21 @@ public class MainActivity extends Activity implements SensorEventListener {
             }
 
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest request) {
+                try {
+                    Uri u = request.getUrl();
+                    if ("vrframe.local".equals(u.getHost())) {
+                        byte[] b = lastFrame;
+                        Map<String, String> h = new HashMap<>();
+                        h.put("Access-Control-Allow-Origin", "*");
+                        h.put("Cache-Control", "no-store");
+                        return new WebResourceResponse("image/jpeg", null, 200, "OK", h, new ByteArrayInputStream(b == null ? new byte[0] : b));
+                    }
+                } catch (Throwable ignored) { }
+                return super.shouldInterceptRequest(view, request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
                 String u = request.getUrl().toString();
                 if (u.startsWith("file:")) return false;
@@ -142,6 +164,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             @android.webkit.JavascriptInterface
             public void browserOpen(String url) { runOnUiThread(() -> { try { openBrowser(url); } catch (Throwable t) { Toast.makeText(MainActivity.this, "Navegador: " + t, Toast.LENGTH_LONG).show(); } }); }
             @android.webkit.JavascriptInterface
+            public void frameMode(boolean url) { useUrl = url; }
+            @android.webkit.JavascriptInterface
             public void browserClose() { runOnUiThread(() -> closeBrowser()); }
             @android.webkit.JavascriptInterface
             public void browserDark(boolean on) { runOnUiThread(() -> { darkOn = on; applyDark(); }); }
@@ -162,20 +186,52 @@ public class MainActivity extends Activity implements SensorEventListener {
     private Canvas shotCanvas;
     private boolean browserOn = false;
     private static final int BW = 1024, BH = 531;
+    private volatile byte[] lastFrame = null;
+    private volatile boolean useUrl = true;
+    private volatile boolean encoding = false;
+    private int frameNo = 0;
+    private byte[] prevSent = null;
+    private final ExecutorService enc = Executors.newSingleThreadExecutor();
     private final Runnable shotLoop = new Runnable() {
         @Override public void run() {
             if (!browserOn || browser == null) return;
-            try {
-                if (shot == null) { shot = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888); shotCanvas = new Canvas(shot); }
-                shotCanvas.drawColor(0xffffffff);
-                browser.draw(shotCanvas);
-                ByteArrayOutputStream bo = new ByteArrayOutputStream(64 * 1024);
-                shot.compress(Bitmap.CompressFormat.JPEG, 55, bo);
-                String b64 = Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP);
-                String title = browser.getTitle() == null ? "" : browser.getTitle();
-                js("window.__browserFrame && __browserFrame('data:image/jpeg;base64," + b64 + "'," + q(browser.getUrl() == null ? "" : browser.getUrl()) + "," + q(title) + ")");
-            } catch (Throwable ignored) { }
-            uiHandler.postDelayed(this, 300);
+            if (!encoding) {
+                try {
+                    if (shot == null) { shot = Bitmap.createBitmap(BW, BH, Bitmap.Config.ARGB_8888); shotCanvas = new Canvas(shot); }
+                    shotCanvas.drawColor(0xffffffff);
+                    browser.draw(shotCanvas);
+                    final String title = browser.getTitle() == null ? "" : browser.getTitle();
+                    final String url = browser.getUrl() == null ? "" : browser.getUrl();
+                    // copiar el cuadro rapido y comprimir fuera del hilo principal para que la app no se trabe
+                    final Bitmap copy = shot.copy(Bitmap.Config.ARGB_8888, false);
+                    encoding = true;
+                    enc.execute(() -> {
+                        try {
+                            ByteArrayOutputStream bo = new ByteArrayOutputStream(48 * 1024);
+                            copy.compress(Bitmap.CompressFormat.JPEG, 60, bo);
+                            copy.recycle();
+                            final byte[] jpg = bo.toByteArray();
+                            boolean same = prevSent != null && java.util.Arrays.equals(prevSent, jpg);
+                            prevSent = jpg;
+                            if (!same || frameNo == 0) {
+                                lastFrame = jpg;
+                                frameNo++;
+                                final int n = frameNo;
+                                if (useUrl) {
+                                    uiHandler.post(() -> js("window.__browserFrame && __browserFrame(" + q("https://vrframe.local/f.jpg?" + n) + "," + q(url) + "," + q(title) + ")"));
+                                } else {
+                                    final String b64 = Base64.encodeToString(jpg, Base64.NO_WRAP);
+                                    uiHandler.post(() -> js("window.__browserFrame && __browserFrame('data:image/jpeg;base64," + b64 + "'," + q(url) + "," + q(title) + ")"));
+                                }
+                            } else {
+                                uiHandler.post(() -> js("window.__browserMeta && __browserMeta(" + q(url) + "," + q(title) + ")"));
+                            }
+                        } catch (Throwable ignored) { }
+                        encoding = false;
+                    });
+                } catch (Throwable ignored) { encoding = false; }
+            }
+            uiHandler.postDelayed(this, 250);
         }
     };
 
@@ -188,11 +244,22 @@ public class MainActivity extends Activity implements SensorEventListener {
             bs.setLoadWithOverviewMode(true);
             bs.setUseWideViewPort(true);
             bs.setSupportMultipleWindows(false);
+            bs.setSupportZoom(false);
+            bs.setDatabaseEnabled(true);
+            bs.setAllowFileAccess(false);
+            bs.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+            bs.setCacheMode(WebSettings.LOAD_DEFAULT);
+            try { CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(browser, true); } catch (Throwable ignored) { }
             // sin esto, WebView.draw() sobre un bitmap suele salir en blanco
             browser.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
             bs.setMediaPlaybackRequiresUserGesture(false);
             bs.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
             browser.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView v, android.webkit.WebResourceRequest rq) {
+                    String u = rq.getUrl().toString();
+                    // intent://, market://, youtube:// y similares: no dejar que rompan la pagina
+                    return !(u.startsWith("http:") || u.startsWith("https:") || u.startsWith("about:") || u.startsWith("data:") || u.startsWith("blob:"));
+                }
                 @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap fav) { applyDark(); }
                 @Override public void onPageFinished(WebView v, String url) { applyDark(); }
                 @Override public void onReceivedError(WebView v, android.webkit.WebResourceRequest rq, android.webkit.WebResourceError er) {
@@ -216,6 +283,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             browser.layout(0, 0, BW, BH);
         }
         browserOn = true;
+        try { browser.onResume(); browser.resumeTimers(); } catch (Throwable ignored) { }
+        prevSent = null; frameNo = 0;
         browser.loadUrl(url);
         uiHandler.removeCallbacks(shotLoop);
         uiHandler.postDelayed(shotLoop, 400);
@@ -234,7 +303,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         browserOn = false;
         uiHandler.removeCallbacks(shotLoop);
         // No se llama a browser.onPause(): en algunos celulares frena los sensores (giro) de toda la app y la camara queda fija
-        try { if (browser != null) browser.loadUrl("about:blank"); } catch (Throwable ignored) { }
+        try { if (browser != null) { browser.stopLoading(); browser.loadUrl("about:blank"); } } catch (Throwable ignored) { }
         try { web.requestFocus(); } catch (Throwable ignored) { }
         js("window.__reviveSensors && __reviveSensors()");
     }
@@ -590,6 +659,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onDestroy();
         stopUsb();
         browserOn = false;
+        enc.shutdownNow();
         uiHandler.removeCallbacksAndMessages(null);
         try { if (browser != null) browser.destroy(); } catch (Throwable ignored) { }
         try { unregisterReceiver(usbRx); } catch (Throwable ignored) { }
