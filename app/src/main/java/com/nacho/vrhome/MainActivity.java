@@ -144,6 +144,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             @android.webkit.JavascriptInterface
             public void browserClose() { runOnUiThread(() -> closeBrowser()); }
             @android.webkit.JavascriptInterface
+            public void browserDark(boolean on) { runOnUiThread(() -> { darkOn = on; applyDark(); }); }
+            @android.webkit.JavascriptInterface
             public void browserBack() { runOnUiThread(() -> { try { if (browser != null && browser.canGoBack()) browser.goBack(); } catch (Throwable ignored) { } }); }
             @android.webkit.JavascriptInterface
             public void browserScroll(double dy) { final int d = (int) dy; runOnUiThread(() -> { try { if (browser != null) browser.scrollBy(0, d); } catch (Throwable ignored) { } }); }
@@ -191,6 +193,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             bs.setMediaPlaybackRequiresUserGesture(false);
             bs.setUserAgentString("Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
             browser.setWebViewClient(new WebViewClient() {
+                @Override public void onPageStarted(WebView v, String url, android.graphics.Bitmap fav) { applyDark(); }
+                @Override public void onPageFinished(WebView v, String url) { applyDark(); }
                 @Override public void onReceivedError(WebView v, android.webkit.WebResourceRequest rq, android.webkit.WebResourceError er) {
                     if (rq.isForMainFrame()) js("window.__browserStatus && __browserStatus(" + q("No cargó: " + er.getDescription()) + ")");
                 }
@@ -216,6 +220,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         browser.loadUrl(url);
         uiHandler.removeCallbacks(shotLoop);
         uiHandler.postDelayed(shotLoop, 400);
+    }
+
+    // Modo oscuro para cualquier sitio: invierte colores y deja las imagenes y videos como son
+    private boolean darkOn = true;
+    private static final String DARK_ON = "(function(){var id='__dk';if(document.getElementById(id))return;var s=document.createElement('style');s.id=id;s.textContent='html{filter:invert(1) hue-rotate(180deg)!important;background:#fff} img,picture,video,canvas,svg image,iframe[src*=youtube]{filter:invert(1) hue-rotate(180deg)!important}';(document.head||document.documentElement).appendChild(s)})();";
+    private static final String DARK_OFF = "(function(){var e=document.getElementById('__dk');if(e)e.remove()})();";
+    private void applyDark() {
+        try { if (browser != null) browser.evaluateJavascript(darkOn ? DARK_ON : DARK_OFF, null); } catch (Throwable ignored) { }
     }
 
     private void closeBrowser() {
