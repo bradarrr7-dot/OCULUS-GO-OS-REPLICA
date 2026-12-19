@@ -18,7 +18,22 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Compilar
-        run: gradle assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon 2>&1 | tee build.log
+      - name: Guardar el resultado en la rama gtag-apk
+        if: always()
+        run: |
+          mkdir -p /tmp/out
+          tail -n 300 build.log > /tmp/out/build-tail.log || true
+          cp app/build/outputs/apk/debug/app-debug.apk /tmp/out/Gtag-VR-Box.apk || true
+          cd /tmp/out
+          git init -q -b gtag-apk
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -q -m "Resultado de la compilacion ${{ github.sha }}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gtag-apk
       - uses: actions/upload-artifact@v4
         with:
           name: gtag-vr-box-apk
