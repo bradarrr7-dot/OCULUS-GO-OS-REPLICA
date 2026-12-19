@@ -6,12 +6,12 @@
 
   // ---------------- ajustes ----------------
   const DEF = {
-    force: 1, dead: 1.2, smooth: 1, reach: 1,
-    ipd: 0.064, fov: 95, k1: 0.22, k2: 0.06, lensX: 0, res: 0.75,
+    force: 1, dead: 1.2, smooth: 0.6, reach: 1,
+    ipd: 0.064, fov: 95, k1: 0.22, k2: 0.06, lensX: 0, res: 1,
     mirrorX: false, rot180: false, swap: false, vr: true, touch: false, hud: true,
     model: '0', camRes: '320'
   };
-  const KEY = 'gtagbox.v1';
+  const KEY = 'gtagbox.v2';
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(Settings)); } catch (e) { } }
   const Settings = window.Settings = Object.assign({}, DEF, load());
@@ -59,12 +59,12 @@
   });
   quadScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), quadMat));
 
-  let vw = 0, vh = 0;
+  let vw = 0, vh = 0, resScale = Settings.res, lastAdapt = 0;
   function resize() {
     vw = Math.max(2, window.innerWidth); vh = Math.max(2, window.innerHeight);
     renderer.setSize(vw, vh, false);
     canvas.style.width = vw + 'px'; canvas.style.height = vh + 'px';
-    const rw = Math.max(64, Math.round(vw * Settings.res)), rh = Math.max(64, Math.round(vh * Settings.res));
+    const rw = Math.max(64, Math.round(vw * resScale)), rh = Math.max(64, Math.round(vh * resScale));
     if (rt) rt.dispose();
     rt = new THREE.WebGLRenderTarget(rw, rh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
     applyCameras();
@@ -231,18 +231,19 @@
   }
 
   // ---------------- manos en pantalla ----------------
-  function placeHands() {
+  const disp = [{ x: 0.5, y: 0.5, on: false }, { x: 0.5, y: 0.5, on: false }];
+  function placeHands(dt) {
     const asp = Tracker.asp || 4 / 3;
     const spanX = 1.5 * Settings.reach, spanY = spanX / asp;
+    const k = 1 - Math.exp(-dt * 22);      // el dibujo sigue a la mano sin saltos aunque el seguimiento vaya mas lento
     for (let i = 0; i < 2; i++) {
-      const h = Tracker.hands[i], o = handObj[i];
-      o.group.visible = !!h.shown;
-      if (!h.shown) continue;
-      o.group.position.set((h.x - 0.5) * spanX, (0.5 - h.y) * spanY, -0.5);
+      const h = Tracker.hands[i], o = handObj[i], d = disp[i];
+      if (!h.shown) { o.group.visible = false; d.on = false; continue; }
+      if (!d.on) { d.x = h.x; d.y = h.y; d.on = true; } else { d.x += (h.x - d.x) * k; d.y += (h.y - d.y) * k; }
+      o.group.visible = true;
+      o.group.position.set((d.x - 0.5) * spanX, (0.5 - d.y) * spanY, -0.5);
       const s = 0.24 * Math.max(0.6, Math.min(1.5, 0.75 + (h.size / 0.18 - 1) * 0.5));
       o.group.scale.set(s, s, 1);
-      o.group.rotation.z = -Math.max(-1.3, Math.min(1.3, h.roll));
-      o.setCurl(h.curl);
     }
   }
 
@@ -261,7 +262,7 @@
       for (let i = 0; i < n; i++) physics(dt / n);
     }
     head.position.set(P.pos[0], P.pos[1], P.pos[2]);
-    placeHands();
+    placeHands(dt);
     W.flag.rotation.y += dt * 1.5;
   }
 
@@ -291,12 +292,20 @@
     }
   }
 
+  // mantiene el juego fluido: baja la calidad de imagen y la frecuencia del seguimiento si hace falta
+  function adapt(now) {
+    if (!running) return;
+    Tracker.setLoad(gfps);
+    if (gfps < 42 && resScale > 0.45 && now - lastAdapt > 2) { resScale = Math.max(0.45, resScale - 0.1); lastAdapt = now; resize(); }
+    else if (gfps > 57 && resScale < Settings.res - 0.01 && now - lastAdapt > 6) { resScale = Math.min(Settings.res, resScale + 0.05); lastAdapt = now; resize(); }
+  }
+
   function frame(ms) {
     requestAnimationFrame(frame);
     const now = ms / 1000;
     const dt = Math.min(0.05, lastT ? now - lastT : 0.016);
     lastT = now;
-    gcnt++; if (now - gT >= 1) { gfps = gcnt / (now - gT); gcnt = 0; gT = now; hud(); }
+    gcnt++; if (now - gT >= 1) { gfps = gcnt / (now - gT); gcnt = 0; gT = now; adapt(now); hud(); }
     update(dt);
     render();
   }
@@ -312,7 +321,7 @@
     el.style.display = Settings.hud ? 'block' : 'none';
     if (!Settings.hud) return;
     const hl = Tracker.hands[0], hr = Tracker.hands[1];
-    const track = Tracker.ready ? ('seguimiento ' + Tracker.fps.toFixed(0) + ' fps') : (Settings.touch ? 'toques' : 'sin camara');
+    const track = Tracker.ready ? ('seguimiento ' + Tracker.fps.toFixed(0) + ' fps (cada ' + Tracker.interval.toFixed(0) + ' ms)') : (Settings.touch ? 'toques' : 'sin camara');
     el.textContent = 'Manos ' + (hl.shown ? 'I' : '-') + (hr.shown ? 'D' : '-') + '  |  ' + track + '  |  juego ' + gfps.toFixed(0) + ' fps  |  ' +
       (P.started ? P.t.toFixed(1) + ' s' : 'listo') + '  |  alt ' + (P.pos[1] - 1).toFixed(1) + ' m' + (Tracker.error ? '  |  ' + Tracker.error : '');
   }
@@ -367,7 +376,7 @@
   function changed(k) {
     save();
     if (['ipd', 'fov', 'vr'].indexOf(k) >= 0) applyCameras();
-    if (k === 'res') resize();
+    if (k === 'res') { resScale = Settings.res; resize(); }
     if (k === 'touch') touchHint();
     if (k === 'hud') hud();
   }
@@ -376,7 +385,7 @@
   $('btnReset').onclick = () => { resetPlayer(true); toast('Reiniciado', 1200); };
   $('btnSet').onclick = () => { buildSettings(); $('settings').style.display = 'block'; };
   $('sclose').onclick = () => { $('settings').style.display = 'none'; };
-  $('sdef').onclick = () => { Object.assign(Settings, DEF); save(); buildSettings(); resize(); applyCameras(); };
+  $('sdef').onclick = () => { Object.assign(Settings, DEF); save(); buildSettings(); resScale = Settings.res; resize(); applyCameras(); };
 
   // modo "tocar la pantalla simula las manos" (sirve para probar sin camara)
   const ptr = new Map();
@@ -386,7 +395,7 @@
     if (slot === undefined) slot = e.clientX < vw / 2 ? 0 : 1;
     if (active) {
       ptr.set(e.pointerId, slot);
-      Tracker.inject(slot, { x: e.clientX / vw, y: e.clientY / vh, size: 0.18, roll: 0, curl: [0, 0, 0, 0, 0] }, true);
+      Tracker.inject(slot, { x: e.clientX / vw, y: e.clientY / vh, size: 0.18 }, true);
     } else {
       ptr.delete(e.pointerId);
       Tracker.inject(slot, null, false);

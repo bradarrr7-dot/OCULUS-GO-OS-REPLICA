@@ -1,4 +1,5 @@
-/* Mano plana de color menta, como en el clip de referencia. Dibujo propio. */
+/* Mano plana de color menta, como en el clip de referencia. Dibujo propio.
+ * Pose fija (sin dedos que se cierran) y un solo dibujo por mano para gastar lo minimo. */
 (function () {
   'use strict';
 
@@ -30,47 +31,49 @@
     { x: -0.33, y: 0.22, L: 0.95, w: 0.21, a: 10 },   // indice
     { x: -0.11, y: 0.28, L: 1.08, w: 0.21, a: 2 },    // medio
     { x: 0.11, y: 0.26, L: 0.98, w: 0.21, a: -7 },    // anular
-    { x: 0.32, y: 0.16, L: 0.78, w: 0.2, a: -18 }     // menique
+    { x: 0.32, y: 0.16, L: 0.78, w: 0.2, a: -18 },    // menique
+    { x: -0.4, y: -0.22, L: 0.82, w: 0.24, a: 64 }    // pulgar
   ];
-  const THUMB = { x: -0.4, y: -0.22, L: 0.82, w: 0.24, a: 64 };
+
+  // junta palma y dedos en una sola geometria
+  function mergedGeometry() {
+    const parts = [new THREE.ShapeGeometry(palmShape(), 6)];
+    const axis = new THREE.Vector3(0, 0, 1), one = new THREE.Vector3(1, 1, 1);
+    for (const f of FINGERS) {
+      const g = new THREE.ShapeGeometry(fingerShape(f.w, f.L), 6);
+      g.applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(f.x, f.y, 0),
+        new THREE.Quaternion().setFromAxisAngle(axis, (f.a * Math.PI) / 180),
+        one));
+      parts.push(g);
+    }
+    let vc = 0, ic = 0;
+    for (const p of parts) { vc += p.attributes.position.count; ic += p.index.count; }
+    const pos = new Float32Array(vc * 3), idx = new Uint16Array(ic);
+    let vo = 0, io = 0;
+    for (const p of parts) {
+      pos.set(p.attributes.position.array, vo * 3);
+      const pi = p.index.array;
+      for (let i = 0; i < pi.length; i++) idx[io++] = pi[i] + vo;
+      vo += p.attributes.position.count;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    return g;
+  }
+
+  const geo = mergedGeometry();
 
   function create(isLeft, color) {
     const mat = new THREE.MeshBasicMaterial({ color: color || 0x35e8b2, side: THREE.DoubleSide, depthTest: false, depthWrite: false });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 20;
+    // el modelo base tiene el pulgar a la izquierda; la mano izquierda es el reflejo (pulgar hacia el centro en las dos)
+    mesh.scale.x = isLeft ? -1 : 1;
     const group = new THREE.Group();
-    const inner = new THREE.Group();
-    group.add(inner);
-    // El modelo base tiene el pulgar a la izquierda (mano derecha, pulgar hacia el centro).
-    // La mano izquierda es el reflejo: el pulgar queda a la derecha, tambien hacia el centro.
-    inner.scale.x = isLeft ? -1 : 1;
-    const palm = new THREE.Mesh(new THREE.ShapeGeometry(palmShape(), 8), mat);
-    palm.renderOrder = 20;
-    inner.add(palm);
-
-    const pivots = [];
-    function addFinger(f, idx) {
-      const pivot = new THREE.Group();
-      pivot.position.set(f.x, f.y, 0);
-      pivot.rotation.z = (f.a * Math.PI) / 180;
-      const holder = new THREE.Group();
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(fingerShape(f.w, f.L), 8), mat);
-      m.renderOrder = 20;
-      holder.add(m);
-      pivot.add(holder);
-      inner.add(pivot);
-      pivots[idx] = holder;
-    }
-    FINGERS.forEach((f, i) => addFinger(f, i + 1));
-    addFinger(THUMB, 0);
-
-    function setCurl(c) {
-      // c[0] pulgar ... c[4] menique; el dedo se acorta al cerrarse
-      for (let i = 0; i < 5; i++) {
-        const k = Math.max(0, Math.min(1, c[i] || 0));
-        pivots[i].scale.y = 1 - 0.62 * k;
-        pivots[i].scale.x = 1 + 0.12 * k;
-      }
-    }
-    return { group, setCurl, material: mat };
+    group.add(mesh);
+    return { group, material: mat };
   }
 
   window.HandModel = { create };

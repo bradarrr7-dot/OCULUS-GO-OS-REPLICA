@@ -23,7 +23,7 @@
   function mkHand() {
     return {
       tracked: false, shown: false,
-      x: 0.5, y: 0.5, size: 0.16, roll: 0, curl: [0, 0, 0, 0, 0],
+      x: 0.5, y: 0.5, size: 0.16,
       vx: 0, vy: 0,                 // anchos de palma por segundo (x a la derecha, y hacia abajo)
       fx: new OneEuro(), fy: new OneEuro(),
       lastT: 0, lastSeen: -9, holdT: 0, ghostT: 0, gvx: 0, gvy: 0
@@ -32,7 +32,8 @@
 
   const T = {
     hands: [mkHand(), mkHand()],   // 0 = izquierda, 1 = derecha (como las ve el jugador)
-    ready: false, camOK: false, error: '', fps: 0, detected: 0, asp: ASP_DEFAULT
+    ready: false, camOK: false, error: '', fps: 0, detected: 0, asp: ASP_DEFAULT,
+    interval: 40            // milisegundos entre cuadros que se mandan al detector
   };
 
   let video = null, handsLib = null, stream = null, busy = false, running = false;
@@ -51,20 +52,11 @@
       if (s.rot180) { x = 1 - x; y = 1 - y; }
       return [x, y];
     };
-    const d = (a, b) => Math.hypot((a[0] - b[0]) * asp, a[1] - b[1]);
     const p0 = P(0), p5 = P(5), p9 = P(9), p13 = P(13), p17 = P(17);
     const cx = (p0[0] + p5[0] + p9[0] + p13[0] + p17[0]) / 5;
     const cy = (p0[1] + p5[1] + p9[1] + p13[1] + p17[1]) / 5;
-    const size = Math.max(0.03, d(p5, p17));
-    const roll = Math.atan2((p9[0] - p0[0]) * asp, -(p9[1] - p0[1]));
-    const curl = [0, 0, 0, 0, 0];
-    curl[0] = clamp((1.5 - d(P(4), p17) / size) / 0.7, 0, 1);
-    const tips = [8, 12, 16, 20], mcps = [5, 9, 13, 17];
-    for (let i = 0; i < 4; i++) {
-      const r = d(P(tips[i]), p0) / Math.max(1e-3, d(P(mcps[i]), p0));
-      curl[i + 1] = clamp((1.75 - r) / 0.7, 0, 1);
-    }
-    return { x: cx, y: cy, size, roll, curl };
+    const size = Math.max(0.03, Math.hypot((p5[0] - p17[0]) * asp, p5[1] - p17[1]));
+    return { x: cx, y: cy, size };
   }
 
   function updateHand(h, d, now, asp) {
@@ -84,11 +76,6 @@
     }
     h.x = fx; h.y = fy;
     h.size = lerp(h.size, d.size, 0.4);
-    let dr = d.roll - h.roll;
-    while (dr > Math.PI) dr -= 2 * Math.PI;
-    while (dr < -Math.PI) dr += 2 * Math.PI;
-    h.roll += dr * 0.45;
-    for (let i = 0; i < 5; i++) h.curl[i] = lerp(h.curl[i], d.curl[i], 0.5);
     h.tracked = true; h.shown = true; h.holdT = 0; h.ghostT = 0;
     h.lastSeen = now; h.lastT = now;
   }
@@ -209,16 +196,22 @@
     return true;
   };
 
+  // si el juego se pone lento, el seguimiento trabaja menos; si sobra, trabaja mas
+  T.setLoad = function (gameFps) {
+    if (gameFps < 42) T.interval = Math.min(140, T.interval * 1.25);
+    else if (gameFps > 54) T.interval = Math.max(33, T.interval * 0.92);
+  };
+
+  let lastSend = 0, lastVT = -1;
   function pump() {
     if (!running) return;
-    const next = () => {
-      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(pump);
-      else requestAnimationFrame(pump);
-    };
-    if (busy || video.readyState < 2) { next(); return; }
+    requestAnimationFrame(pump);
+    const nowMs = performance.now();
+    if (busy || video.readyState < 2 || nowMs - lastSend < T.interval) return;
+    if (video.currentTime === lastVT) return;     // misma imagen que la anterior
+    lastVT = video.currentTime; lastSend = nowMs;
     busy = true;
     handsLib.send({ image: video }).catch(() => { }).then(() => { busy = false; });
-    next();
   }
 
   window.Tracker = T;
