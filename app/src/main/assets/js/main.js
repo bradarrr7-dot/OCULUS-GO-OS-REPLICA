@@ -9,9 +9,9 @@
     force: 1, dead: 1.2, smooth: 0.6, reach: 1,
     ipd: 0.064, fov: 95, k1: 0.22, k2: 0.06, lensX: 0, res: 1,
     mirrorX: false, rot180: false, swap: false, vr: true, touch: false, hud: true,
-    model: '0', camRes: '320', trk: 'blob', sens: 1, bg: false
+    model: '0', camRes: '320', trk: 'blob', sens: 1, bg: false, minHand: 0.02, handSize: 0.5
   };
-  const KEY = 'gtagbox.v3';
+  const KEY = 'gtagbox.v4';
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(Settings)); } catch (e) { } }
   const Settings = window.Settings = Object.assign({}, DEF, load());
@@ -242,7 +242,7 @@
       if (!d.on) { d.x = h.x; d.y = h.y; d.on = true; } else { d.x += (h.x - d.x) * k; d.y += (h.y - d.y) * k; }
       o.group.visible = true;
       o.group.position.set((d.x - 0.5) * spanX, (0.5 - d.y) * spanY, -0.5);
-      const s = 0.24 * Math.max(0.6, Math.min(1.5, 0.75 + (h.size / 0.18 - 1) * 0.5));
+      const s = 0.24 * (+Settings.handSize || 0.5) * Math.max(0.6, Math.min(1.5, 0.75 + (h.size / 0.18 - 1) * 0.5));
       o.group.scale.set(s, s, 1);
     }
   }
@@ -337,6 +337,8 @@
     ['rot180', 'Girar la cámara 180°'],
     ['swap', 'Intercambiar mano izquierda y derecha'],
     ['sens', 'Sensibilidad del color de piel', 0.5, 1.8, 0.05],
+    ['minHand', 'Tamaño mínimo para contar como mano (más alto = ignora lo lejano)', 0.005, 0.08, 0.005],
+    ['handSize', 'Tamaño del dibujo de la mano', 0.2, 1.2, 0.05],
     ['bg', 'Ignorar lo que lleva 3 s sin moverse (paredes o muebles color piel)'],
     ['btn', 'Calibrar el color de piel de nuevo', 'recal'],
     ['touch', 'Tocar la pantalla simula las manos'],

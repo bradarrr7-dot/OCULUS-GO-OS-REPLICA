@@ -267,6 +267,7 @@
 
   function findBlobs() {
     seen.fill(0);
+    const minN = Math.max(14, Math.round(GN * (+S().minHand || 0.02)));
     const comps = [];
     let pc = 0;
     for (let s0 = 0; s0 < GN; s0++) {
@@ -284,7 +285,7 @@
         if (y < GH - 1 && maskB[p + GW] && !seen[p + GW]) { seen[p + GW] = 1; stack[sp++] = p + GW; }
       }
       const n = pc - start;
-      if (n >= 14 && n < GN * 0.6) comps.push({ s: start, n });
+      if (n >= minN && n < GN * 0.6) comps.push({ s: start, n });
     }
     comps.sort((a, b) => b.n - a.n);
     return comps.slice(0, 2);
