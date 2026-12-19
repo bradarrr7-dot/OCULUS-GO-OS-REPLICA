@@ -9,9 +9,9 @@
     force: 1, dead: 1.2, smooth: 0.6, reach: 1,
     ipd: 0.064, fov: 95, k1: 0.22, k2: 0.06, lensX: 0, res: 1,
     mirrorX: false, rot180: false, swap: false, vr: true, touch: false, hud: true,
-    model: '0', camRes: '320'
+    model: '0', camRes: '320', trk: 'blob', sens: 1, bg: false
   };
-  const KEY = 'gtagbox.v2';
+  const KEY = 'gtagbox.v3';
   function load() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(Settings)); } catch (e) { } }
   const Settings = window.Settings = Object.assign({}, DEF, load());
@@ -321,7 +321,7 @@
     el.style.display = Settings.hud ? 'block' : 'none';
     if (!Settings.hud) return;
     const hl = Tracker.hands[0], hr = Tracker.hands[1];
-    const track = Tracker.ready ? ('seguimiento ' + Tracker.fps.toFixed(0) + ' fps (cada ' + Tracker.interval.toFixed(0) + ' ms)') : (Settings.touch ? 'toques' : 'sin camara');
+    const track = Tracker.ready ? (Tracker.mode === 'blob' ? ('punto ' + Tracker.fps.toFixed(0) + ' fps, ' + Tracker.procMs.toFixed(1) + ' ms') : ('seguimiento ' + Tracker.fps.toFixed(0) + ' fps (cada ' + Tracker.interval.toFixed(0) + ' ms)')) : (Settings.touch ? 'toques' : 'sin camara');
     el.textContent = 'Manos ' + (hl.shown ? 'I' : '-') + (hr.shown ? 'D' : '-') + '  |  ' + track + '  |  juego ' + gfps.toFixed(0) + ' fps  |  ' +
       (P.started ? P.t.toFixed(1) + ' s' : 'listo') + '  |  alt ' + (P.pos[1] - 1).toFixed(1) + ' m' + (Tracker.error ? '  |  ' + Tracker.error : '');
   }
@@ -336,7 +336,11 @@
     ['mirrorX', 'Espejar la cámara (izquierda y derecha)'],
     ['rot180', 'Girar la cámara 180°'],
     ['swap', 'Intercambiar mano izquierda y derecha'],
+    ['sens', 'Sensibilidad del color de piel', 0.5, 1.8, 0.05],
+    ['bg', 'Ignorar lo que lleva 3 s sin moverse (paredes o muebles color piel)'],
+    ['btn', 'Calibrar el color de piel de nuevo', 'recal'],
     ['touch', 'Tocar la pantalla simula las manos'],
+    ['trk', 'Seguimiento de manos (reiniciar la app)', [['blob', 'Un punto por color de piel (liviano)'], ['mp', 'MediaPipe (pesado)']]],
     ['model', 'Detector de manos (reiniciar la app)', [['0', 'Rápido'], ['1', 'Preciso']]],
     ['camRes', 'Tamaño de la cámara (reiniciar la app)', [['320', 'Chico 320'], ['480', 'Medio 480'], ['640', 'Grande 640']]],
     ['h', 'Lentes del VR box'],
@@ -354,6 +358,11 @@
     const box = $('sbody'); box.innerHTML = '';
     for (const c of CTRL) {
       if (c[0] === 'h') { const h = document.createElement('h3'); h.textContent = c[1]; box.appendChild(h); continue; }
+      if (c[0] === 'btn') {
+        const b = document.createElement('button'); b.textContent = c[1]; b.className = 'sbtn';
+        b.onclick = () => { $('settings').style.display = 'none'; if (c[2] === 'recal') { if (Tracker.ready && Tracker.mode === 'blob') showCalib(true); else toast('Primero tocá Empezar', 2000); } };
+        box.appendChild(b); continue;
+      }
       const k = c[0], row = document.createElement('label'); row.className = 'row';
       const name = document.createElement('span'); name.textContent = c[1]; row.appendChild(name);
       let inp;
@@ -432,6 +441,19 @@
     tick();
   }
 
+  function showCalib(again) {
+    if (again) { running = false; $('start').style.display = 'flex'; $('count').style.display = 'none'; }
+    $('go').style.display = 'none'; $('touchGo').style.display = 'none';
+    $('calib').style.display = 'block';
+    $('startMsg').textContent = Tracker.calibrated ? 'Ya hay una calibración guardada. Podés calibrar otra vez o tocar Listo.' : 'Poné la palma abierta frente a la cámara trasera, dentro del cuadro blanco, y tocá Calibrar.';
+    Tracker.setPreview($('prev'));
+  }
+  $('calBtn').onclick = () => {
+    const r = Tracker.calibrate();
+    $('startMsg').textContent = r.ok ? 'Calibrado con tu mano. Si los puntos rojos siguen a tus manos, tocá Listo.' : r.msg;
+  };
+  $('calDone').onclick = () => { Tracker.setPreview(null); $('calib').style.display = 'none'; beginCountdown(); };
+
   $('go').onclick = async () => {
     const btn = $('go'), note = $('startMsg');
     btn.disabled = true; $('touchGo').style.display = 'none';
@@ -444,7 +466,7 @@
         '. Si nunca apareció la ventana de permiso, activá la Cámara en Ajustes del celular > Apps > Gtag VR Box > Permisos y tocá Reintentar.';
       return;
     }
-    beginCountdown();
+    if (Tracker.mode === 'blob') showCalib(false); else beginCountdown();
   };
   $('touchGo').onclick = () => { Settings.touch = true; beginCountdown(); };
 

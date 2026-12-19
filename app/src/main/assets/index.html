@@ -20,6 +20,11 @@
   .card p { margin: 6px 0; font-size: 14px; line-height: 1.4; color: #ddd; }
   #go { margin-top: 12px; font-size: 18px; font-weight: 700; padding: 13px 40px; border: 0; border-radius: 30px; background: #35e8b2; color: #04281d; font-family: inherit; }
   #go:disabled { opacity: .5; }
+  #prev { width: 240px; height: 180px; border-radius: 10px; background: #111; margin-top: 8px; }
+  #calib .btns { margin-top: 8px; }
+  #calib button { font-size: 15px; font-weight: 700; padding: 11px 22px; border: 0; border-radius: 26px; margin: 0 4px; font-family: inherit; background: #35e8b2; color: #04281d; }
+  #calib button#calBtn { background: transparent; border: 1px solid #35e8b2; color: #35e8b2; }
+  .sbtn { margin: 14px 0 4px; background: #333; color: #fff; border: 0; border-radius: 18px; padding: 10px 18px; font-size: 14px; font-family: inherit; }
   #touchGo { display: none; margin: 12px 0 0 8px; font-size: 14px; padding: 12px 20px; border: 1px solid #35e8b2; border-radius: 30px; background: transparent; color: #35e8b2; font-family: inherit; }
   #startMsg { display: block; margin-top: 10px; font-size: 13px; color: #9fe9d0; min-height: 16px; }
   #count { display: none; font-size: 64px; font-weight: 800; color: #35e8b2; margin-top: 4px; }
@@ -46,11 +51,12 @@
 
 <div id="start"><div class="card">
   <h1>Gtag VR Box</h1>
-  <p>Mini parkour para probar las manos. Se juega con la cámara trasera del celular: mové las manos delante de la cámara.</p>
+  <p>Mini parkour para probar las manos. Se juega con la cámara trasera del celular: mové las manos delante de la cámara. Cada mano se sigue como un punto por su color de piel, con buena luz.</p>
   <p>Barré una mano hacia abajo para empujar el suelo o trepar el muro. Barré hacia un costado para empujarte hacia el otro. Cuanto más rápido, más fuerte.</p>
   <p>Meta: la plataforma con la bandera, al final del muro.</p>
   <button id="go">Empezar</button>
   <button id="touchGo">Jugar sin cámara (tocar la pantalla)</button>
+  <div id="calib" style="display:none"><canvas id="prev" width="240" height="180"></canvas><div class="btns"><button id="calBtn">Calibrar con mi mano</button><button id="calDone">Listo</button></div></div>
   <div id="count"></div>
   <span id="startMsg"></span>
 </div></div>
