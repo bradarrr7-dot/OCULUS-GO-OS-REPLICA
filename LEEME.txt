@@ -1,0 +1,7 @@
+Gtag VR Box (prueba)
+
+Rama gtag-vr-box. Se compila sola con GitHub Actions (archivo .github/workflows/build-gtag.yml).
+El APK queda en Releases, etiqueta gtag-latest, archivo Gtag-VR-Box.apk.
+
+El juego esta en app/src/main/assets (index.html y carpetas js y lib). Esa misma carpeta sirve como version web
+si se sube a un hosting con https (la camara no funciona sin https).

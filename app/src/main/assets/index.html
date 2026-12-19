@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Gtag VR Box</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #fff; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #c { position: fixed; inset: 0; display: block; touch-action: none; }
+  #cam { position: fixed; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+  #hud { position: fixed; top: 6px; left: 50%; transform: translateX(-50%); font-size: 11px; background: rgba(0,0,0,.45); padding: 3px 9px; border-radius: 10px; pointer-events: none; white-space: nowrap; max-width: 96vw; overflow: hidden; text-overflow: ellipsis; }
+  #msg { position: fixed; top: 22%; left: 0; right: 0; text-align: center; font-size: 28px; font-weight: 700; color: #35e8b2; text-shadow: 0 2px 8px #000; opacity: 0; transition: opacity .3s; pointer-events: none; }
+  #bar { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; background: rgba(28,28,28,.82); border-radius: 30px; padding: 4px; }
+  #bar button { background: transparent; color: #fff; border: 0; font-size: 14px; font-weight: 600; padding: 12px 24px; border-radius: 26px; font-family: inherit; }
+  #bar button:active { background: rgba(255,255,255,.15); }
+  #start { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; text-align: center; }
+  .card { max-width: 560px; padding: 16px 24px; }
+  h1 { margin: 0 0 6px; font-size: 30px; color: #35e8b2; }
+  .card p { margin: 6px 0; font-size: 14px; line-height: 1.4; color: #ddd; }
+  #go { margin-top: 12px; font-size: 18px; font-weight: 700; padding: 13px 40px; border: 0; border-radius: 30px; background: #35e8b2; color: #04281d; font-family: inherit; }
+  #go:disabled { opacity: .5; }
+  #startMsg { display: block; margin-top: 10px; font-size: 13px; color: #9fe9d0; min-height: 16px; }
+  #count { display: none; font-size: 64px; font-weight: 800; color: #35e8b2; margin-top: 4px; }
+  #settings { display: none; position: fixed; inset: 0; background: rgba(10,10,10,.97); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #settings .top { position: sticky; top: 0; display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 10px 16px; background: #111; }
+  #settings .top b { font-size: 18px; }
+  #settings button { background: #35e8b2; color: #04281d; border: 0; border-radius: 18px; padding: 9px 20px; font-weight: 700; font-size: 14px; font-family: inherit; }
+  #settings button#sdef { background: #333; color: #fff; }
+  #sbody { padding: 4px 16px 40px; max-width: 640px; margin: 0 auto; }
+  #sbody h3 { margin: 18px 0 4px; font-size: 13px; color: #35e8b2; text-transform: uppercase; letter-spacing: .06em; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #222; font-size: 14px; }
+  .row input[type=range] { grid-column: 1 / 3; width: 100%; }
+  .row b { font-weight: 600; color: #35e8b2; }
+  .row select { background: #222; color: #fff; border: 1px solid #444; border-radius: 8px; padding: 6px; font-size: 14px; }
+  .row input[type=checkbox] { width: 22px; height: 22px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<video id="cam" playsinline muted autoplay></video>
+<div id="hud"></div>
+<div id="msg"></div>
+<div id="bar"><button id="btnReset">&#8635; Reset</button><button id="btnSet">&#9881; Settings</button></div>
+
+<div id="start"><div class="card">
+  <h1>Gtag VR Box</h1>
+  <p>Mini parkour para probar las manos. Se juega con la cámara trasera del celular: mové las manos delante de la cámara.</p>
+  <p>Barré una mano hacia abajo para empujar el suelo o trepar el muro. Barré hacia un costado para empujarte hacia el otro. Cuanto más rápido, más fuerte.</p>
+  <p>Meta: la plataforma con la bandera, al final del muro.</p>
+  <button id="go">Empezar</button>
+  <div id="count"></div>
+  <span id="startMsg"></span>
+</div></div>
+
+<div id="settings">
+  <div class="top"><b>Settings</b><span><button id="sdef">Restaurar</button> <button id="sclose">Listo</button></span></div>
+  <div id="sbody"></div>
+</div>
+
+<script src="js/three.min.js"></script>
+<script src="lib/mediapipe/hands.js"></script>
+<script src="js/handmodel.js"></script>
+<script src="js/world.js"></script>
+<script src="js/tracker.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
