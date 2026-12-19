@@ -20,6 +20,7 @@
   .card p { margin: 6px 0; font-size: 14px; line-height: 1.4; color: #ddd; }
   #go { margin-top: 12px; font-size: 18px; font-weight: 700; padding: 13px 40px; border: 0; border-radius: 30px; background: #35e8b2; color: #04281d; font-family: inherit; }
   #go:disabled { opacity: .5; }
+  #touchGo { display: none; margin: 12px 0 0 8px; font-size: 14px; padding: 12px 20px; border: 1px solid #35e8b2; border-radius: 30px; background: transparent; color: #35e8b2; font-family: inherit; }
   #startMsg { display: block; margin-top: 10px; font-size: 13px; color: #9fe9d0; min-height: 16px; }
   #count { display: none; font-size: 64px; font-weight: 800; color: #35e8b2; margin-top: 4px; }
   #settings { display: none; position: fixed; inset: 0; background: rgba(10,10,10,.97); overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -49,6 +50,7 @@
   <p>Barré una mano hacia abajo para empujar el suelo o trepar el muro. Barré hacia un costado para empujarte hacia el otro. Cuanto más rápido, más fuerte.</p>
   <p>Meta: la plataforma con la bandera, al final del muro.</p>
   <button id="go">Empezar</button>
+  <button id="touchGo">Jugar sin cámara (tocar la pantalla)</button>
   <div id="count"></div>
   <span id="startMsg"></span>
 </div></div>

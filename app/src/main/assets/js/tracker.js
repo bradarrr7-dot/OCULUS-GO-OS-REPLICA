@@ -175,6 +175,12 @@
   T.start = async function (videoEl) {
     video = videoEl;
     const s = S();
+    T.error = '';
+    if (stream) { try { stream.getTracks().forEach((t) => t.stop()); } catch (e) { } stream = null; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      T.error = 'Camara: este visor no permite usar la camara';
+      return false;
+    }
     const w = +s.camRes || 320, hh = Math.round(w * 3 / 4);
     try {
       stream = await navigator.mediaDevices.getUserMedia({

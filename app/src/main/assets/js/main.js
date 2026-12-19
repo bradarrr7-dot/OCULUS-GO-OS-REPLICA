@@ -404,19 +404,12 @@
   });
 
   // ---------------- inicio ----------------
-  $('go').onclick = async () => {
-    const btn = $('go'), note = $('startMsg');
-    btn.disabled = true; note.textContent = 'Pidiendo la cámara...';
-    const ok = await Tracker.start($('cam'));
-    if (!ok) {
-      Settings.touch = true;
-      note.textContent = (Tracker.error || 'No se pudo iniciar el seguimiento') + '. Se puede probar tocando la pantalla.';
-      await new Promise((r) => setTimeout(r, 2500));
-    }
+  function beginCountdown() {
     try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => { }); } catch (e) { }
     let n = 5;
+    $('go').style.display = 'none'; $('touchGo').style.display = 'none';
     $('count').style.display = 'block';
-    note.textContent = 'Poné el celular en el VR box';
+    $('startMsg').textContent = 'Poné el celular en el VR box';
     const tick = () => {
       $('count').textContent = n;
       if (n-- <= 0) {
@@ -428,7 +421,23 @@
       setTimeout(tick, 1000);
     };
     tick();
+  }
+
+  $('go').onclick = async () => {
+    const btn = $('go'), note = $('startMsg');
+    btn.disabled = true; $('touchGo').style.display = 'none';
+    note.textContent = 'Pidiendo la cámara... si aparece una ventana, tocá Permitir';
+    const ok = Tracker.ready ? true : await Tracker.start($('cam'));
+    if (!ok) {
+      btn.disabled = false; btn.textContent = 'Reintentar cámara';
+      $('touchGo').style.display = 'inline-block';
+      note.textContent = (Tracker.error || 'No se pudo iniciar el seguimiento') +
+        '. Si nunca apareció la ventana de permiso, activá la Cámara en Ajustes del celular > Apps > Gtag VR Box > Permisos y tocá Reintentar.';
+      return;
+    }
+    beginCountdown();
   };
+  $('touchGo').onclick = () => { Settings.touch = true; beginCountdown(); };
 
   // ---------------- arranque ----------------
   resize();

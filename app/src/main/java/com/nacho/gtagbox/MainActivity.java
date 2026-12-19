@@ -71,6 +71,11 @@ public class MainActivity extends Activity {
         });
 
         WebView.setWebContentsDebuggingEnabled(true);
+
+        // Pedir la camara apenas se abre la app, asi la ventana de Android aparece siempre
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAM);
+        }
         web.loadUrl("https://" + HOST + "/assets/index.html");
     }
 
