@@ -139,7 +139,7 @@ export function createGame(env) {
   const eye = new THREE.Vector3(0, PR + 0.02 + EYE_H, 0);
   const rc = new THREE.Raycaster(); rc.far = REACH;
   const fwd = new THREE.Vector3(), tgt = new THREE.Vector3(), tv = new THREE.Vector3();
-  let held = null, prevPinch = false, prevJump = false, lastCell = '', lastPlaceT = 0, vx = 0, vz = 0;
+  let held = null, prevPinch = false, prevJump = false, lastCell = '', lastPlaceT = 0, vx = 0, vz = 0, trk = false, ox = 0, oz = 0;
 
   function bump() { S.version++; }
   function aim(inp) {
@@ -177,8 +177,16 @@ export function createGame(env) {
       fwd.set(0, 0, -1).applyQuaternion(centerCam.quaternion); fwd.y = 0;
       if (fwd.lengthSq() > 1e-4) { fwd.normalize(); tgt.copy(fwd).multiplyScalar(2.3); } else tgt.set(0, 0, 0);
     } else tgt.set(0, 0, 0);
-    const k = 1 - Math.exp(-dt * 9);
-    vx += (tgt.x - vx) * k; vz += (tgt.z - vz) * k;
+    if (inp.track) {
+      // 6DoF: el jugador va hacia donde estas realmente (los bloques lo frenan)
+      if (!trk) { trk = true; ox = ph.position.x; oz = ph.position.z; }
+      vx = Math.max(-7, Math.min(7, (ox + inp.track.x - ph.position.x) * 12));
+      vz = Math.max(-7, Math.min(7, (oz + inp.track.z - ph.position.z) * 12));
+    } else {
+      trk = false;
+      const k = 1 - Math.exp(-dt * 9);
+      vx += (tgt.x - vx) * k; vz += (tgt.z - vz) * k;
+    }
     ph.velocity.x = vx; ph.velocity.z = vz;
     grounded = Math.max(0, grounded - dt);
     if (ph.position.y < PR + 0.06) grounded = Math.max(grounded, 0.05);
@@ -249,13 +257,13 @@ export function createGame(env) {
       o.mesh.position.copy(o.body.position); o.mesh.quaternion.copy(o.body.quaternion);
       if (o.body.position.y < -20) { o.body.position.set(0, 3, -1.5); o.body.velocity.set(0, 0, 0); }
     }
-    eye.set(ph.position.x, ph.position.y + EYE_H, ph.position.z);
+    eye.set(ph.position.x, ph.position.y + EYE_H + (inp.track ? Math.max(-0.6, Math.min(0.5, inp.track.y)) : 0), ph.position.z);
     if (S.clearArm && now > S.clearArm) { S.clearArm = 0; bump(); }
   }
 
   function setBg() { bgMat.uniforms.uHas.value = S.active && !S.bgCam ? 0 : (camOk() ? 1 : 0); }
   return {
-    S, eye, update, bump, COLORS, COLOR_HEX,
+    S, eye, update, bump, setBg, COLORS, COLOR_HEX,
     get active() { return S.active; },
     enter() {
       S.active = true; group.visible = true; load();

@@ -25,3 +25,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    implementation 'com.google.ar:core:1.43.0'
+}

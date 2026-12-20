@@ -56,6 +56,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private volatile boolean hasPose = false;
     private PermissionRequest pendingCam;
     private WebHost webHost;
+    private ArHost arHost;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,6 +70,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         web = new WebView(this);
         setContentView(web);
         webHost = new WebHost(this);
+        arHost = new ArHost(this);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -83,6 +85,11 @@ public class MainActivity extends Activity implements SensorEventListener {
                     return super.shouldInterceptRequest(view, request);
                 }
                 String path = request.getUrl().getPath();
+                if (path != null && path.equals("/arframe")) {
+                    int after = 0;
+                    try { after = Integer.parseInt(request.getUrl().getQueryParameter("after")); } catch (Throwable ignored) { }
+                    return arHost.frame(after);
+                }
                 if (path != null && path.equals("/webframe")) {
                     int after = 0;
                     try { after = Integer.parseInt(request.getUrl().getQueryParameter("after")); } catch (Throwable ignored) { }
@@ -128,6 +135,16 @@ public class MainActivity extends Activity implements SensorEventListener {
             /** Ventana web: abre una direccion en el navegador interno (pantalla virtual) */
             @JavascriptInterface
             public void webStart(String url) { if (url != null && url.startsWith("https://")) webHost.start(url); }
+
+            /** 6DoF con ARCore: "ok", "sin_soporte", "instalar" o "error:..." */
+            @JavascriptInterface
+            public String arStart() { return arHost.start(); }
+
+            @JavascriptInterface
+            public void arStop() { arHost.stop(); }
+
+            @JavascriptInterface
+            public String arState() { return arHost.state(); }
 
             @JavascriptInterface
             public void webStop() { webHost.stop(); }
@@ -452,11 +469,13 @@ public class MainActivity extends Activity implements SensorEventListener {
     protected void onDestroy() {
         super.onDestroy();
         if (webHost != null) webHost.stop();
+        if (arHost != null) arHost.stop();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        if (arHost != null) arHost.stop();
         sm.unregisterListener(this);
         web.onPause();
     }

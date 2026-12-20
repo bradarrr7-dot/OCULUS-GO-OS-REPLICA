@@ -388,6 +388,7 @@ const CTRL_THETA = -45;
 const status = { text: '', until: 0 };
 function flash(text, ms = 1400) { status.text = text; status.until = performance.now() + ms; }
 function recenter() {
+  if (typeof ar !== 'undefined' && ar.on) { ar.calibrated = false; ar.yawAcc = []; }
   // el menu queda justo donde estas mirando (izquierda/derecha y arriba/abajo)
   const f = new THREE.Vector3(0, 0, -1).applyQuaternion(headQ);
   root.rotation.order = 'YXZ';
@@ -872,6 +873,83 @@ async function takeShot(w) {
 }
 
 
+
+// ---------------- 6DoF con ARCore: la camara pasa a ARCore y de ahi llegan las imagenes y tu posicion
+const ar = { on: false, wanted: true, ready: false, status: '', seq: 0, tok: 0, calibrated: false, yawAcc: [], p0: null, yaw: 0, startT: 0, tx: 0, ty: 0, tz: 0, sx: 0, sy: 0, sz: 0 };
+const arCv = document.createElement('canvas'); arCv.width = 640; arCv.height = 480;
+let arTex = null;
+const AX_Y = new THREE.Vector3(0, 1, 0);
+function arSetStatus(t) { if (ar.status !== t) { ar.status = t; game.bump(); } }
+function drawAr(bmp, rot) {
+  const sw = rot % 180 === 0, cw = sw ? bmp.width : bmp.height, ch = sw ? bmp.height : bmp.width;
+  if (arCv.width !== cw || arCv.height !== ch) { arCv.width = cw; arCv.height = ch; }
+  const c = arCv.getContext('2d');
+  c.save(); c.translate(cw / 2, ch / 2); c.rotate(rot * Math.PI / 180); c.drawImage(bmp, -bmp.width / 2, -bmp.height / 2); c.restore();
+  if (!arTex) { arTex = new THREE.CanvasTexture(arCv); arTex.minFilter = THREE.LinearFilter; arTex.magFilter = THREE.LinearFilter; arTex.generateMipmaps = false; }
+  arTex.needsUpdate = true;
+  bgMat.uniforms.tVideo.value = arTex; bgMat.uniforms.uVidAsp.value = cw / ch;
+  if (!ar.ready) { ar.ready = true; camReady = true; game.setBg(); }
+}
+const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+function arPose(p) {
+  if (!ar.on) return;
+  const qa = new THREE.Quaternion(p[3], p[4], p[5], p[6]);
+  const fa = new THREE.Vector3(0, 0, -1).applyQuaternion(qa);
+  if (!ar.calibrated) {
+    const fh = new THREE.Vector3(0, 0, -1).applyQuaternion(headQ);
+    if (Math.abs(fa.y) > 0.7 || Math.abs(fh.y) > 0.7) { arSetStatus('mirá al frente para calibrar'); return; }
+    ar.yawAcc.push(Math.atan2(-fh.x, -fh.z) - Math.atan2(-fa.x, -fa.z));
+    if (ar.yawAcc.length < 6) { arSetStatus('calibrando'); return; }
+    let sx = 0, sz = 0; for (const y of ar.yawAcc) { sx += Math.sin(y); sz += Math.cos(y); }
+    ar.yaw = Math.atan2(sx, sz); ar.p0 = [p[0], p[1], p[2]]; ar.calibrated = true; ar.yawAcc = [];
+    ar.tx = ar.ty = ar.tz = ar.sx = ar.sy = ar.sz = 0;
+    arSetStatus('tracking'); flash('6DoF listo: caminá de verdad para moverte', 3500);
+    return;
+  }
+  const d = new THREE.Vector3(p[0] - ar.p0[0], p[1] - ar.p0[1], p[2] - ar.p0[2]).applyAxisAngle(AX_Y, ar.yaw);
+  ar.tx = d.x; ar.ty = d.y; ar.tz = d.z;
+}
+async function arPump(tok) {
+  let pollT = 0;
+  while (ar.on && ar.tok === tok) {
+    try {
+      const r = await fetch('/arframe?after=' + ar.seq + '&t=' + Date.now(), { cache: 'no-store' });
+      const st = r.headers.get('X-State') || '';
+      if (st.startsWith('error')) { arFail('ARCore: ' + st.slice(6, 80)); return; }
+      if (r.status === 200) {
+        const sq = +r.headers.get('X-Seq'), rot = +r.headers.get('X-Rot') || 0;
+        const pose = (r.headers.get('X-Pose') || '').split(',').map(Number);
+        const bmp = await createImageBitmap(await r.blob());
+        drawAr(bmp, rot); bmp.close(); ar.seq = sq;
+        if (st === 'tracking' && pose.length === 7 && pose.every(Number.isFinite)) arPose(pose);
+        else if (st === 'lost') arSetStatus('perdido');
+      } else await new Promise((res) => setTimeout(res, 40));
+    } catch (e) { await new Promise((res) => setTimeout(res, 200)); }
+    if (!ar.calibrated && performance.now() - ar.startT > 14000) { arFail('No se pudo seguir tu posición (poca luz o pared lisa). Se usa el modo de gestos.'); return; }
+  }
+}
+function arFail(msg) { flash(msg, 5000); arEnd(true); game.bump(); }
+async function arBegin() {
+  if (!NATIVE || ar.on) return;
+  ar.on = true; ar.ready = false; ar.calibrated = false; ar.yawAcc = []; ar.seq = 0; ar.startT = performance.now(); arSetStatus('iniciando');
+  const tok = ++ar.tok;
+  try { const st = video.srcObject; if (st) st.getTracks().forEach((t) => t.stop()); video.srcObject = null; } catch (e) { /* nada */ }
+  await new Promise((res) => setTimeout(res, 600));
+  if (!ar.on || ar.tok !== tok) return;
+  let r = 'error:sin puente';
+  try { r = String(window.VH.arStart()); } catch (e) { r = 'error:' + e; }
+  if (r === 'ok') { arPump(tok); return; }
+  if (r === 'sin_soporte') arFail('Este celular no soporta ARCore. Se usa el modo de gestos.');
+  else if (r === 'instalar') arFail('Falta "Servicios de Google Play para RA". Instalalo desde Play Store y volvé a entrar.');
+  else arFail('6DoF: ' + r.slice(0, 70));
+}
+function arEnd(restartCam) {
+  if (!ar.on) return;
+  ar.on = false; ar.tok++; ar.ready = false; ar.calibrated = false; ar.yawAcc = []; arSetStatus('apagado');
+  try { window.VH.arStop(); } catch (e) { /* nada */ }
+  if (restartCam) { camReady = false; startCamera(); }
+}
+
 // ---------------- Mundo de fisicas (el motor esta en game.js)
 const game = createGame({ scene, centerCam, bgMat, camOk: () => camReady });
 {
@@ -879,10 +957,11 @@ const game = createGame({ scene, centerCam, bgMat, camOk: () => camReady });
     id: 'mundo', cw: 1500, ch: 540, worldW: 2.0, y: -1.02, lastV: -1,
     onOpen(w) {
       game.enter(); w.lastV = -1; w.dirty = true;
-      flash('Puño: caminar | Mano abierta: saltar | Gesto OK: acción', 7000);
+      if (ar.wanted) arBegin();
+      flash('Caminá de verdad para moverte | Mano abierta: saltar | Gesto OK: acción', 7000);
     },
-    onClose() { game.exit(); },
-    tick(w, now) { if (w.lastV !== game.S.version) { w.lastV = game.S.version; return true; } return false; },
+    onClose() { arEnd(true); game.exit(); },
+    tick(w, now) { const cv = game.S.version + (ar.calibrated ? 1000 : 0) + (ar.on ? 2000 : 0); if (w.lastV !== cv) { w.lastV = cv; return true; } return false; },
     draw(w) {
       const c = w.ctx, S = game.S, now = performance.now();
       c.fillStyle = '#fff'; c.font = '700 54px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Mundo', 60, 78);
@@ -896,12 +975,13 @@ const game = createGame({ scene, centerCam, bgMat, camOk: () => camReady });
         c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = '500 36px ' + FONT; c.textAlign = 'center';
         c.fillText(S.mode === 'construir' ? 'Apuntá y hacé el gesto OK para poner un bloque fijo (mantené para pintar)' : 'Apuntá a un bloque y hacé el gesto OK para quitarlo', 750, 192);
       }
-      btn(w, 'color', 100, 264, 300, 84, off, '#fff', null);
-      c.fillStyle = COLOR_HEX[S.color]; c.beginPath(); c.arc(190, 306, 28, 0, TAU); c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke();
-      c.fillStyle = '#fff'; c.font = '600 36px ' + FONT; c.textAlign = 'left'; c.fillText('Color', 245, 308);
-      btn(w, 'fondo', 440, 264, 300, 84, off, '#fff', S.bgCam ? 'Fondo: cámara' : 'Fondo: oscuro', 34, { weight: 600 });
-      btn(w, 'saltar', 780, 264, 300, 84, off, '#fff', 'Saltar', 38, { weight: 600 });
-      btn(w, 'limpiar', 1120, 264, 300, 84, S.clearArm && now < S.clearArm ? 'rgba(255,90,90,0.85)' : off, '#fff', S.clearArm && now < S.clearArm ? 'Tocá de nuevo' : 'Limpiar todo', 34, { weight: 600 });
+      btn(w, 'color', 40, 264, 240, 84, off, '#fff', null);
+      c.fillStyle = COLOR_HEX[S.color]; c.beginPath(); c.arc(110, 306, 26, 0, TAU); c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke();
+      c.fillStyle = '#fff'; c.font = '600 34px ' + FONT; c.textAlign = 'left'; c.fillText('Color', 155, 308);
+      btn(w, 'fondo', 320, 264, 240, 84, off, '#fff', S.bgCam ? 'Fondo: cámara' : 'Fondo: oscuro', 30, { weight: 600 });
+      btn(w, 'saltar', 600, 264, 240, 84, off, '#fff', 'Saltar', 34, { weight: 600 });
+      btn(w, 'limpiar', 880, 264, 240, 84, S.clearArm && now < S.clearArm ? 'rgba(255,90,90,0.85)' : off, '#fff', S.clearArm && now < S.clearArm ? 'Tocá de nuevo' : 'Limpiar todo', 30, { weight: 600 });
+      btn(w, 'sixdof', 1160, 264, 300, 84, ar.on ? (ar.calibrated ? 'rgba(80,200,120,0.85)' : 'rgba(255,190,70,0.85)') : off, '#fff', ar.on ? (ar.calibrated ? '6DoF activo' : '6DoF: ' + (ar.status || '...')) : '6DoF apagado', 30, { weight: 600 });
       c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = '500 28px ' + FONT; c.textAlign = 'left';
       c.fillText('Bloques: ' + game.blockCount() + '   Objetos: ' + game.dynCount(), 60, 470);
     },
@@ -912,6 +992,7 @@ const game = createGame({ scene, centerCam, bgMat, camOk: () => camReady });
       else if (id === 'color') game.cycleColor();
       else if (id === 'fondo') game.toggleBg();
       else if (id === 'saltar') gameJump = true;
+      else if (id === 'sixdof') { if (ar.on) { ar.wanted = false; arEnd(true); flash('6DoF apagado: caminás con el puño', 3000); } else { ar.wanted = true; arBegin(); } }
       else if (id === 'limpiar') { if (game.clearAll(now)) flash('Mundo vaciado', 2000); else flash('Tocá "Limpiar todo" otra vez para borrar los bloques', 3000); }
       w.dirty = true;
     },
@@ -1189,6 +1270,7 @@ function onHands(res) {
 }
 window.__feedHand = (L, L2) => onHands({ multiHandLandmarks: L2 ? [L, L2] : [L] }); // para pruebas
 
+let handsStarted = false;
 async function startCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -1207,7 +1289,7 @@ async function startCamera() {
     errorMsg = 'Sin cámara: ' + (e && e.name ? e.name : e);
     return;
   }
-  if (!Q.has('nohands')) startHands();
+  if (!Q.has('nohands') && !handsStarted) { handsStarted = true; startHands(); }
 }
 
 async function startHands() {
@@ -1221,8 +1303,9 @@ async function startHands() {
       const wait = 55 - (performance.now() - lastSend);
       if (wait > 0) { setTimeout(loop, wait); return; }
       lastSend = performance.now();
-      if (video.readyState >= 2 && video.videoWidth) {
-        try { await hands.send({ image: video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
+      const srcOk = ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth);
+      if (srcOk) {
+        try { await hands.send({ image: ar.on ? arCv : video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
       }
       setTimeout(loop, 0);
     };
@@ -1368,7 +1451,7 @@ function updateInteraction(dt, now) {
     }
   } else if (pinching) { holdT = 0; }
   prevPinch = pinching;
-  gameIn = game.active ? { pinch: pinching, x: cur.x, y: cur.y, vis: cur.vis, overUI: !!(hovered || hr), walk: live && hand.fist, jump: live && hand.open, size: hand.sz || 0.2, jumpNow: gameJump } : null;
+  gameIn = game.active ? { pinch: pinching, x: cur.x, y: cur.y, vis: cur.vis, overUI: !!(hovered || hr), walk: live && hand.fist && !ar.on, track: ar.on && ar.calibrated ? { x: ar.sx, y: ar.sy, z: ar.sz } : null, jump: live && hand.open, size: hand.sz || 0.2, jumpNow: gameJump } : null;
   gameJump = false;
 
   cursorMesh.visible = cur.vis;
@@ -1415,6 +1498,7 @@ function frame() {
   const dt = Math.min(0.1, clock.getDelta()), now = performance.now();
   readPose();
   for (const c of [centerCam, eyeCams[0], eyeCams[1]]) c.quaternion.copy(headQ);
+  if (ar.on && ar.calibrated) { const kk = 1 - Math.exp(-dt * 14); ar.sx += (ar.tx - ar.sx) * kk; ar.sy += (ar.ty - ar.sy) * kk; ar.sz += (ar.tz - ar.sz) * kk; }
   if (game.active) { root.position.copy(game.eye); centerCam.position.copy(game.eye); } else { root.position.set(0, 0, 0); centerCam.position.set(0, 0, 0); }
   centerCam.updateMatrixWorld(true);
   root.updateMatrixWorld(true);
@@ -1457,7 +1541,7 @@ addEventListener('resize', resize);
 resize();
 startCamera();
 frame();
-window.__app = { game, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { game, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
