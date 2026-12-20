@@ -330,8 +330,11 @@ const CTRL_THETA = -38;
 const status = { text: '', until: 0 };
 function flash(text, ms = 1400) { status.text = text; status.until = performance.now() + ms; }
 function recenter() {
+  // el menu queda justo donde estas mirando (izquierda/derecha y arriba/abajo)
   const f = new THREE.Vector3(0, 0, -1).applyQuaternion(headQ);
+  root.rotation.order = 'YXZ';
   root.rotation.y = Math.atan2(-f.x, -f.z);
+  root.rotation.x = clamp(Math.asin(clamp(f.y, -1, 1)), -0.9, 0.9);
 }
 {
   const CS = 0.2, GAP = 0.3;
@@ -410,7 +413,7 @@ function readPose() {
   } else {
     headQ.setFromEuler(new THREE.Euler(dragPitch, dragYaw, 0, 'YXZ'));
   }
-  if (!poseOk) { poseOk = true; recenter(); }
+  if (!poseOk) { poseOk = true; recenter(); setTimeout(recenter, 1500); } // otra vez al estabilizarse el sensor
 }
 
 // ------------------------------------------------------------------ camara + manos

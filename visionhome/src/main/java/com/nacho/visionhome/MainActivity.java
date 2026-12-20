@@ -177,9 +177,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         // Ejes de la pantalla (derecha, arriba, hacia el usuario) expresados en el sistema del celular
         float[][] ax;
         int rotation = getWindowManager().getDefaultDisplay().getRotation();
-        if (rotation == Surface.ROTATION_270) {
+        if (rotation == Surface.ROTATION_90) {
+            // celular girado a la izquierda (arriba del celular a la izquierda)
             ax = new float[][]{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}};
         } else {
+            // celular girado a la derecha (arriba del celular a la derecha)
             ax = new float[][]{{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}};
         }
 
