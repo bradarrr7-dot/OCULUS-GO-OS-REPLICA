@@ -104,7 +104,7 @@ final class WebHost {
                 if (web == null) return;
                 long now = SystemClock.uptimeMillis();
                 if (action == 0) downTime = now;
-                int type = action == 0 ? MotionEvent.ACTION_DOWN : action == 2 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+                int type = action == 0 ? MotionEvent.ACTION_DOWN : action == 2 ? MotionEvent.ACTION_UP : action == 3 ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_MOVE;
                 float x = Math.max(0f, Math.min(1f, nx)) * (W - 1), y = Math.max(0f, Math.min(1f, ny)) * (H - 1);
                 MotionEvent ev = MotionEvent.obtain(downTime, now, type, x, y, 0);
                 ev.setSource(InputDevice.SOURCE_TOUCHSCREEN);
