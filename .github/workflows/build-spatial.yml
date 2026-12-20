@@ -1,0 +1,36 @@
+name: Build Spatial Home APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'visionhome/**'
+      - 'settings.gradle'
+      - '.github/workflows/build-spatial.yml'
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Compilar
+        run: gradle :visionhome:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spatial-home-apk
+          path: visionhome/build/outputs/apk/debug/visionhome-debug.apk
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp visionhome/build/outputs/apk/debug/visionhome-debug.apk Spatial-Home.apk
+          gh release delete spatial-home-latest --yes --cleanup-tag || true
+          gh release create spatial-home-latest Spatial-Home.apk --title "Spatial Home APK" --notes "Ultima compilacion"

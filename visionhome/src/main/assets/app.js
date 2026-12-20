@@ -1,0 +1,615 @@
+import * as THREE from './lib/three.module.min.js';
+
+THREE.ColorManagement.enabled = false;
+
+const Q = new URLSearchParams(location.search);
+const MONO = Q.has('mono');                       // modo de prueba en PC: una sola vista, sin lentes
+const NATIVE = typeof window.VH !== 'undefined';  // dentro del APK
+const FOV = 80;          // campo de vision vertical de cada ojo
+const IPD = 0.064;       // separacion entre ojos para el 3D del menu (metros)
+const R = 2.2;           // distancia del menu (metros)
+const TAU = Math.PI * 2;
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sh_' + k); return v === null ? d : parseFloat(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('sh_' + k, String(v)); } catch (e) { /* sin almacenamiento */ } },
+};
+const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0) };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+// ------------------------------------------------------------------ mensajes en pantalla
+let errorMsg = '';
+window.addEventListener('error', (e) => { errorMsg = 'Error: ' + String(e.message || e).slice(0, 60); });
+window.addEventListener('unhandledrejection', (e) => { errorMsg = 'Error: ' + String((e.reason && e.reason.message) || e.reason).slice(0, 60); });
+
+// ------------------------------------------------------------------ render
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+renderer.autoClear = false;
+renderer.setClearColor(0x000000, 1);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const overlayScene = new THREE.Scene();
+const eyeCams = [new THREE.PerspectiveCamera(FOV, 1, 0.05, 60), new THREE.PerspectiveCamera(FOV, 1, 0.05, 60)];
+const centerCam = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
+const overlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+
+let W = 1, H = 1, rtW = 1, rtH = 1, eyeAsp = 1;
+const rts = [null, null];
+
+// ------------------------------------------------------------------ fondo: camara trasera
+const video = document.getElementById('cam');
+let camReady = false;
+const bgMat = new THREE.ShaderMaterial({
+  uniforms: { tVideo: { value: null }, uHas: { value: 0 }, uEyeAsp: { value: 1 }, uVidAsp: { value: 16 / 9 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.999, 1.0); }',
+  fragmentShader: `varying vec2 vUv; uniform sampler2D tVideo; uniform float uHas, uEyeAsp, uVidAsp;
+    void main(){
+      if (uHas < 0.5) { gl_FragColor = vec4(mix(vec3(0.07,0.09,0.13), vec3(0.30,0.26,0.24), vUv.y), 1.0); return; }
+      vec2 s = uVidAsp > uEyeAsp ? vec2(uEyeAsp / uVidAsp, 1.0) : vec2(1.0, uVidAsp / uEyeAsp);
+      vec2 uv = (vUv - 0.5) * s + 0.5;
+      gl_FragColor = vec4(texture2D(tVideo, uv).rgb, 1.0);
+    }`,
+  depthTest: false, depthWrite: false,
+});
+const bg = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMat);
+bg.frustumCulled = false; bg.renderOrder = -10;
+scene.add(bg);
+
+function coverScale() {
+  const va = bgMat.uniforms.uVidAsp.value, ea = eyeAsp;
+  return va > ea ? { sx: ea / va, sy: 1 } : { sx: 1, sy: va / ea };
+}
+
+// ------------------------------------------------------------------ post: correccion de lente (barril)
+function makePost() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { tEye: { value: null }, uC: { value: new THREE.Vector2(0.5, 0.5) }, uK1: { value: 0.2 }, uK2: { value: 0.05 }, uAsp: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `varying vec2 vUv; uniform sampler2D tEye; uniform vec2 uC; uniform float uK1, uK2, uAsp;
+      void main(){
+        vec2 d = vUv - uC;
+        vec2 p = vec2(d.x * uAsp, d.y) * 2.0;
+        float r2 = dot(p, p);
+        float f = 1.0 + uK1 * r2 + uK2 * r2 * r2;
+        vec2 uv = vec2(0.5) + d * f;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); }
+        else { gl_FragColor = texture2D(tEye, uv); }
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  mesh.frustumCulled = false;
+  const sc = new THREE.Scene(); sc.add(mesh);
+  return { scene: sc, material: mat };
+}
+const post = [makePost(), makePost()];
+const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+
+function applyLensUniforms() {
+  for (let i = 0; i < 2; i++) {
+    const u = post[i].material.uniforms;
+    u.uK1.value = cfg.k1;
+    u.uK2.value = cfg.k1 * 0.25;
+    u.uC.value.set(0.5 + (i === 0 ? cfg.sep : -cfg.sep), 0.5);
+  }
+}
+
+function resize() {
+  W = Math.max(2, innerWidth); H = Math.max(2, innerHeight);
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  const halfW = MONO ? W : Math.floor(W / 2);
+  const sc = MONO ? 1 : 0.8;
+  rtW = Math.round(halfW * sc); rtH = Math.round(H * sc);
+  eyeAsp = rtW / rtH;
+  for (const c of [eyeCams[0], eyeCams[1], centerCam]) { c.aspect = eyeAsp; c.updateProjectionMatrix(); }
+  overlayCam.left = -eyeAsp; overlayCam.right = eyeAsp; overlayCam.updateProjectionMatrix();
+  bgMat.uniforms.uEyeAsp.value = eyeAsp;
+  for (const r of rts) if (r) r.dispose();
+  if (!MONO) {
+    for (let i = 0; i < 2; i++) {
+      rts[i] = new THREE.WebGLRenderTarget(rtW, rtH, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false });
+      post[i].material.uniforms.tEye.value = rts[i].texture;
+      post[i].material.uniforms.uAsp.value = halfW / H;
+    }
+  }
+  applyLensUniforms();
+}
+
+// ------------------------------------------------------------------ iconos (dibujados en canvas)
+function rr(c, x, y, w, h, r) {
+  c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+}
+const WHITE = '#fff';
+const G = {
+  fotos(c) {
+    c.fillStyle = WHITE; c.beginPath(); c.arc(100, 90, 17, 0, TAU); c.fill();
+    c.beginPath(); c.moveTo(54, 180); c.lineTo(104, 112); c.lineTo(140, 158); c.lineTo(164, 130); c.lineTo(204, 180); c.closePath(); c.fill();
+  },
+  musica(c) {
+    c.fillStyle = WHITE; c.strokeStyle = WHITE; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.ellipse(96, 168, 21, 16, -0.3, 0, TAU); c.fill();
+    c.beginPath(); c.ellipse(166, 152, 21, 16, -0.3, 0, TAU); c.fill();
+    c.lineWidth = 11; c.beginPath(); c.moveTo(113, 164); c.lineTo(113, 80); c.lineTo(183, 64); c.lineTo(183, 148); c.stroke();
+    c.lineWidth = 16; c.beginPath(); c.moveTo(113, 84); c.lineTo(183, 68); c.stroke();
+  },
+  videos(c) {
+    c.fillStyle = WHITE; rr(c, 52, 80, 152, 100, 20); c.fill();
+    c.fillStyle = '#3a45c9'; c.beginPath(); c.moveTo(114, 108); c.lineTo(114, 152); c.lineTo(152, 130); c.closePath(); c.fill();
+  },
+  navegador(c) {
+    c.strokeStyle = WHITE; c.lineWidth = 9; c.beginPath(); c.arc(128, 124, 70, 0, TAU); c.stroke();
+    c.save(); c.translate(128, 124); c.rotate(0.78);
+    c.fillStyle = '#ff4a4a'; c.beginPath(); c.moveTo(0, -52); c.lineTo(15, 0); c.lineTo(-15, 0); c.closePath(); c.fill();
+    c.fillStyle = WHITE; c.beginPath(); c.moveTo(0, 52); c.lineTo(15, 0); c.lineTo(-15, 0); c.closePath(); c.fill();
+    c.restore();
+  },
+  mensajes(c) {
+    c.fillStyle = WHITE; c.beginPath(); c.ellipse(128, 118, 74, 56, 0, 0, TAU); c.fill();
+    c.beginPath(); c.moveTo(78, 150); c.lineTo(62, 190); c.lineTo(112, 168); c.closePath(); c.fill();
+  },
+  correo(c) {
+    c.fillStyle = WHITE; rr(c, 52, 88, 152, 108, 14); c.fill();
+    c.strokeStyle = '#2f7bff'; c.lineWidth = 9; c.lineJoin = 'round'; c.beginPath(); c.moveTo(60, 100); c.lineTo(128, 150); c.lineTo(196, 100); c.stroke();
+  },
+  notas(c) {
+    c.fillStyle = WHITE; rr(c, 62, 56, 132, 150, 14); c.fill();
+    c.strokeStyle = '#e0b000'; c.lineWidth = 7; c.lineCap = 'round';
+    for (let i = 0; i < 4; i++) { c.beginPath(); c.moveTo(84, 96 + i * 27); c.lineTo(172, 96 + i * 27); c.stroke(); }
+  },
+  calendario(c) {
+    c.fillStyle = '#ff3b30'; rr(c, 52, 50, 152, 40, 16); c.fill(); c.fillRect(52, 70, 152, 20);
+    c.fillStyle = '#fff'; c.fillRect(52, 90, 152, 4);
+    c.fillStyle = '#1c1c1e'; c.font = 'bold 84px system-ui, Roboto, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(String(new Date().getDate()), 128, 148);
+  },
+  mapas(c) {
+    c.fillStyle = WHITE; c.beginPath(); c.arc(128, 104, 46, Math.PI, 0); c.lineTo(128, 190); c.closePath(); c.fill();
+    c.fillStyle = '#25a244'; c.beginPath(); c.arc(128, 104, 17, 0, TAU); c.fill();
+  },
+  reloj(c) {
+    c.fillStyle = WHITE; c.beginPath(); c.arc(128, 124, 72, 0, TAU); c.fill();
+    c.strokeStyle = '#18181a'; c.lineCap = 'round'; c.lineWidth = 8;
+    c.beginPath(); c.moveTo(128, 124); c.lineTo(128, 78); c.stroke();
+    c.beginPath(); c.moveTo(128, 124); c.lineTo(160, 142); c.stroke();
+  },
+  archivos(c) {
+    c.fillStyle = WHITE; rr(c, 52, 88, 152, 100, 14); c.fill();
+    c.beginPath(); c.moveTo(52, 100); c.lineTo(52, 80); c.arcTo(52, 70, 62, 70, 10); c.lineTo(100, 70); c.lineTo(114, 90); c.lineTo(52, 90); c.closePath(); c.fill();
+  },
+  tienda(c) {
+    c.fillStyle = WHITE; rr(c, 60, 94, 136, 100, 14); c.fill();
+    c.strokeStyle = WHITE; c.lineWidth = 10; c.lineCap = 'round';
+    c.beginPath(); c.arc(128, 94, 32, Math.PI, 0); c.stroke();
+  },
+  juegos(c) {
+    c.fillStyle = WHITE; rr(c, 46, 94, 164, 80, 38); c.fill();
+    c.fillStyle = '#6a35e0'; c.fillRect(78, 126, 38, 10); c.fillRect(92, 112, 10, 38);
+    c.beginPath(); c.arc(160, 122, 8, 0, TAU); c.fill(); c.beginPath(); c.arc(180, 142, 8, 0, TAU); c.fill();
+  },
+  ajustes(c) {
+    c.fillStyle = WHITE; c.save(); c.translate(128, 124);
+    for (let i = 0; i < 8; i++) { c.rotate(TAU / 8); rr(c, -11, -66, 22, 30, 6); c.fill(); }
+    c.beginPath(); c.arc(0, 0, 50, 0, TAU); c.fill(); c.restore();
+    c.fillStyle = '#6b707a'; c.beginPath(); c.arc(128, 124, 22, 0, TAU); c.fill();
+  },
+  centrar(c) {
+    c.strokeStyle = WHITE; c.fillStyle = WHITE; c.lineWidth = 9; c.lineCap = 'round';
+    c.beginPath(); c.arc(128, 124, 46, 0, TAU); c.stroke();
+    c.beginPath(); c.arc(128, 124, 10, 0, TAU); c.fill();
+    for (const [x1, y1, x2, y2] of [[128, 52, 128, 76], [128, 172, 128, 196], [56, 124, 80, 124], [176, 124, 200, 124]]) { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); }
+  },
+  lente(c, sign) {
+    c.strokeStyle = WHITE; c.lineWidth = 10; c.lineCap = 'round';
+    c.beginPath(); c.arc(128, 124, 56, 0, TAU); c.stroke();
+    c.beginPath(); c.moveTo(106, 124); c.lineTo(150, 124); c.stroke();
+    if (sign > 0) { c.beginPath(); c.moveTo(128, 102); c.lineTo(128, 146); c.stroke(); }
+  },
+  separacion(c, sign) {
+    c.strokeStyle = WHITE; c.lineWidth = 10; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(58, 124); c.lineTo(198, 124); c.stroke();
+    const a = sign > 0 ? -1 : 1; // sign > 0: puntas hacia afuera
+    for (const [x, dir] of [[58, 1], [198, -1]]) {
+      const d = dir * a; c.beginPath(); c.moveTo(x + d * 24, 100); c.lineTo(x, 124); c.lineTo(x + d * 24, 148); c.stroke();
+    }
+  },
+};
+
+function makeIconCanvas(c1, c2, glyph, arg) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  const g = c.createLinearGradient(0, 16, 0, 232); g.addColorStop(0, c1); g.addColorStop(1, c2);
+  c.save(); c.shadowColor = 'rgba(0,0,0,0.38)'; c.shadowBlur = 16; c.shadowOffsetY = 7;
+  c.fillStyle = g; c.beginPath(); c.arc(128, 124, 108, 0, TAU); c.fill(); c.restore();
+  const h = c.createLinearGradient(0, 16, 0, 150); h.addColorStop(0, 'rgba(255,255,255,0.38)'); h.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = h; c.beginPath(); c.arc(128, 124, 108, 0, TAU); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 3; c.beginPath(); c.arc(128, 124, 106, 0, TAU); c.stroke();
+  glyph(c, arg);
+  return cv;
+}
+
+function makeLabelCanvas(text) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
+  const c = cv.getContext('2d');
+  c.font = '600 30px system-ui, Roboto, "Segoe UI", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.shadowColor = 'rgba(0,0,0,0.75)'; c.shadowBlur = 8; c.shadowOffsetY = 2;
+  c.fillStyle = '#fff'; c.fillText(text, 128, 34);
+  return cv;
+}
+
+function makeHaloCanvas() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(64, 64, 34, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,0.55)'); g.addColorStop(0.55, 'rgba(255,255,255,0.22)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 128, 128);
+  return cv;
+}
+
+function makePillCanvas(w, h) {
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const c = cv.getContext('2d');
+  rr(c, 3, 3, w - 6, h - 6, w / 2 - 3);
+  c.fillStyle = 'rgba(46,48,56,0.55)'; c.fill();
+  c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,0.3)'; c.stroke();
+  return cv;
+}
+
+const tex = (cv) => { const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t; };
+
+// ------------------------------------------------------------------ menu
+const root = new THREE.Group();   // gira para quedar frente a la persona al centrar
+scene.add(root);
+
+const buttons = [];
+const hitMeshes = [];
+const haloTex = tex(makeHaloCanvas());
+
+function addButton(o) {
+  const mat = new THREE.MeshBasicMaterial({ map: tex(makeIconCanvas(o.c1, o.c2, o.glyph, o.arg)), transparent: true, depthTest: false, depthWrite: false });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.size, o.size), mat);
+  const th = o.theta * Math.PI / 180;
+  const base = new THREE.Vector3(R * Math.sin(th), o.y, -R * Math.cos(th));
+  mesh.position.copy(base); mesh.rotation.y = -th; mesh.renderOrder = 2;
+
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(o.size * 1.45, o.size * 1.45),
+    new THREE.MeshBasicMaterial({ map: haloTex, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+  halo.position.z = -0.004; halo.renderOrder = 1; mesh.add(halo);
+
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(o.size * 1.5, o.size * 0.375),
+    new THREE.MeshBasicMaterial({ map: tex(makeLabelCanvas(o.label)), transparent: true, depthTest: false, depthWrite: false }));
+  label.position.set(0, -o.size * 0.66, 0.002); label.renderOrder = 3; mesh.add(label);
+
+  root.add(mesh);
+  const b = {
+    mesh, halo, base, fwd: base.clone().negate().normalize(), id: o.label, onPress: o.onPress || null,
+    h: 0, p: 0, bounce: 0,
+  };
+  mesh.userData.btn = b;
+  buttons.push(b); hitMeshes.push(mesh);
+  return b;
+}
+
+const APPS = [
+  // fila 1 (5), fila 2 (4), fila 3 (5)
+  ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Música', '#ff6f8a', '#d81e5b', G.musica], ['Videos', '#6a78ff', '#2b2fa3', G.videos],
+  ['Navegador', '#58c8ff', '#1769e0', G.navegador], ['Mensajes', '#62f27f', '#18a93c', G.mensajes],
+  ['Correo', '#62b8ff', '#1e66ff', G.correo], ['Notas', '#ffe36e', '#f2b300', G.notas], ['Calendario', '#ffffff', '#e4e4ea', G.calendario], ['Mapas', '#84e98b', '#25a244', G.mapas],
+  ['Reloj', '#34343a', '#0c0c0e', G.reloj], ['Archivos', '#58aaff', '#2a6fdb', G.archivos], ['Tienda', '#ffa062', '#ff5a36', G.tienda],
+  ['Juegos', '#b98aff', '#6a35e0', G.juegos], ['Ajustes', '#a4a9b1', '#5a5f68', G.ajustes],
+];
+const ROWS = [
+  { y: 0.46, thetas: [-25, -12.5, 0, 12.5, 25] },
+  { y: 0.0, thetas: [-18.75, -6.25, 6.25, 18.75] },
+  { y: -0.46, thetas: [-25, -12.5, 0, 12.5, 25] },
+];
+{
+  let k = 0;
+  for (const row of ROWS) for (const th of row.thetas) {
+    const a = APPS[k++];
+    addButton({ label: a[0], c1: a[1], c2: a[2], glyph: a[3], theta: th, y: row.y, size: 0.34 }); // sin accion: solo botones
+  }
+}
+
+// puntos de pagina
+{
+  const dc = document.createElement('canvas'); dc.width = dc.height = 32;
+  const c = dc.getContext('2d'); c.fillStyle = '#fff'; c.beginPath(); c.arc(16, 16, 12, 0, TAU); c.fill();
+  const dt = tex(dc);
+  [-0.09, 0, 0.09].forEach((x, i) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.045), new THREE.MeshBasicMaterial({ map: dt, transparent: true, opacity: i === 0 ? 0.95 : 0.4, depthTest: false, depthWrite: false }));
+    m.position.set(x, -0.9, -R); m.renderOrder = 2; root.add(m);
+  });
+}
+
+// columna de controles a la izquierda (estos si funcionan)
+const CTRL_THETA = -38;
+const status = { text: '', until: 0 };
+function flash(text, ms = 1400) { status.text = text; status.until = performance.now() + ms; }
+function recenter() {
+  const f = new THREE.Vector3(0, 0, -1).applyQuaternion(headQ);
+  root.rotation.y = Math.atan2(-f.x, -f.z);
+}
+{
+  const CS = 0.2, GAP = 0.3;
+  const defs = [
+    ['Centrar', G.centrar, 0, () => { recenter(); flash('Menú centrado'); }],
+    ['Lente +', G.lente, 1, () => { cfg.k1 = clamp(cfg.k1 + 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
+    ['Lente -', G.lente, -1, () => { cfg.k1 = clamp(cfg.k1 - 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
+    ['Ojos +', G.separacion, 1, () => { cfg.sep = clamp(cfg.sep - 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
+    ['Ojos -', G.separacion, -1, () => { cfg.sep = clamp(cfg.sep + 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
+  ];
+  const th = CTRL_THETA * Math.PI / 180;
+  const ph = (defs.length - 1) * GAP + CS + 0.2;
+  const pill = new THREE.Mesh(new THREE.PlaneGeometry(CS + 0.16, ph), new THREE.MeshBasicMaterial({ map: tex(makePillCanvas(128, Math.round(128 * ph / (CS + 0.16)))), transparent: true, depthTest: false, depthWrite: false }));
+  pill.position.set(R * Math.sin(th), 0, -R * Math.cos(th)); pill.rotation.y = -th; pill.renderOrder = 0; root.add(pill);
+  defs.forEach((d, i) => {
+    const y = ((defs.length - 1) / 2 - i) * GAP;
+    addButton({ label: d[0], c1: '#5a5e69', c2: '#2c2e35', glyph: d[1], arg: d[2], theta: CTRL_THETA, y, size: CS, onPress: d[3] });
+  });
+}
+
+// ------------------------------------------------------------------ superposicion (cursor y mensajes)
+const cursorMat = new THREE.ShaderMaterial({
+  uniforms: { uPinch: { value: 0 }, uPress: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `varying vec2 vUv; uniform float uPinch, uPress;
+    void main(){
+      vec2 p = vUv * 2.0 - 1.0; float r = length(p);
+      float R = mix(0.82, 0.42, uPinch);
+      float ring = smoothstep(0.075, 0.0, abs(r - R) - 0.045);
+      float fill = uPress * smoothstep(R, R - 0.06, r) * 0.55;
+      float shadow = smoothstep(0.13, 0.0, abs(r - R) - 0.07) * 0.35;
+      float a = max(ring * 0.95, fill);
+      vec3 col = mix(vec3(0.0), vec3(1.0), step(0.01, a));
+      gl_FragColor = vec4(col, max(a, shadow * (1.0 - a)));
+    }`,
+  transparent: true, depthTest: false, depthWrite: false,
+});
+const cursorMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), cursorMat);
+cursorMesh.scale.setScalar(0.2); cursorMesh.visible = false; cursorMesh.renderOrder = 10;
+overlayScene.add(cursorMesh);
+
+const hudCv = document.createElement('canvas'); hudCv.width = 640; hudCv.height = 80;
+const hudTex = tex(hudCv);
+const hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.1625), new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false, depthWrite: false }));
+hudMesh.position.set(0, -0.84, 0); hudMesh.visible = false; hudMesh.renderOrder = 9;
+overlayScene.add(hudMesh);
+let hudShown = '';
+function setHud(text) {
+  if (text === hudShown) return;
+  hudShown = text;
+  hudMesh.visible = !!text;
+  if (!text) return;
+  const c = hudCv.getContext('2d');
+  c.clearRect(0, 0, 640, 80);
+  rr(c, 4, 6, 632, 68, 34); c.fillStyle = 'rgba(30,32,38,0.72)'; c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.3)'; c.lineWidth = 2; c.stroke();
+  c.font = '600 30px system-ui, Roboto, "Segoe UI", sans-serif'; c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(text, 320, 41);
+  hudTex.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ orientacion de la cabeza
+const headQ = new THREE.Quaternion();
+const basis = new THREE.Matrix4();
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
+let poseOk = false, dragYaw = 0, dragPitch = 0;
+function readPose() {
+  if (NATIVE) {
+    let s = '';
+    try { s = window.VH.pose(); } catch (e) { s = ''; }
+    if (!s) return;
+    const a = s.split(',').map(Number);
+    if (a.length < 9 || !a.every(Number.isFinite)) return;
+    basis.makeBasis(v1.set(a[0], a[1], a[2]), v2.set(a[3], a[4], a[5]), v3.set(a[6], a[7], a[8]));
+    headQ.setFromRotationMatrix(basis);
+  } else {
+    headQ.setFromEuler(new THREE.Euler(dragPitch, dragYaw, 0, 'YXZ'));
+  }
+  if (!poseOk) { poseOk = true; recenter(); }
+}
+
+// ------------------------------------------------------------------ camara + manos
+const hand = { t: 0, x: 0, y: 0, pinch: false, ratio: 1, ever: false };
+let handsErr = '';
+
+function onHands(res) {
+  const L = res && res.multiHandLandmarks && res.multiHandLandmarks[0];
+  if (!L) return;
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * 0.5);
+  const size = Math.max(1e-4, d(L[0], L[9]));          // muneca a base del dedo medio
+  const raw = d(L[4], L[8]) / size;                    // pulgar con indice
+  hand.ratio = hand.ever ? hand.ratio * 0.5 + raw * 0.5 : raw;
+  if (!hand.pinch && hand.ratio < 0.30) hand.pinch = true;
+  else if (hand.pinch && hand.ratio > 0.45) hand.pinch = false;
+  hand.x = L[8].x; hand.y = L[8].y;                    // punta del indice
+  hand.t = performance.now(); hand.ever = true;
+}
+window.__feedHand = (L) => onHands({ multiHandLandmarks: [L] }); // para pruebas
+
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false,
+    });
+    video.srcObject = stream;
+    await video.play();
+    await new Promise((res) => { if (video.videoWidth) res(); else video.addEventListener('loadedmetadata', res, { once: true }); });
+    const vt = new THREE.VideoTexture(video);
+    vt.minFilter = THREE.LinearFilter; vt.magFilter = THREE.LinearFilter; vt.generateMipmaps = false;
+    bgMat.uniforms.tVideo.value = vt;
+    bgMat.uniforms.uVidAsp.value = video.videoWidth / video.videoHeight;
+    bgMat.uniforms.uHas.value = 1;
+    camReady = true;
+  } catch (e) {
+    errorMsg = 'Sin cámara: ' + (e && e.name ? e.name : e);
+    return;
+  }
+  if (!Q.has('nohands')) startHands();
+}
+
+async function startHands() {
+  try {
+    const hands = new window.Hands({ locateFile: (f) => 'lib/mediapipe/' + f });
+    hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
+    hands.onResults(onHands);
+    await hands.initialize();
+    const loop = async () => {
+      if (video.readyState >= 2 && video.videoWidth) {
+        try { await hands.send({ image: video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
+      }
+      setTimeout(loop, 0);
+    };
+    loop();
+  } catch (e) {
+    handsErr = 'No se pudo iniciar el seguimiento de manos';
+  }
+}
+
+// ------------------------------------------------------------------ entrada de prueba con mouse (solo en PC)
+const mouse = { active: false, down: false, x: 0, y: 0 };
+if (!NATIVE) {
+  addEventListener('mousemove', (e) => {
+    mouse.active = true;
+    const w = MONO ? W : W / 2;
+    mouse.x = (e.clientX / w) * 2 - 1; mouse.y = -((e.clientY / H) * 2 - 1);
+  });
+  addEventListener('mousedown', () => { mouse.down = true; });
+  addEventListener('mouseup', () => { mouse.down = false; });
+  addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft') dragYaw += 0.08; if (e.key === 'ArrowRight') dragYaw -= 0.08;
+    if (e.key === 'ArrowUp') dragPitch = clamp(dragPitch + 0.06, -1.4, 1.4); if (e.key === 'ArrowDown') dragPitch = clamp(dragPitch - 0.06, -1.4, 1.4);
+  });
+}
+
+// ------------------------------------------------------------------ interaccion
+const cur = { x: 0, y: 0, vis: false, pinchT: 0, pressT: 0 };
+const ray = new THREE.Raycaster();
+let hovered = null, pressedBtn = null, prevPinch = false;
+
+function handToNdc(x, y) {
+  const { sx, sy } = coverScale();
+  return { x: ((x - 0.5) / sx) * 2, y: ((0.5 - y) / sy) * 2 };
+}
+
+function hitTest(ndcX, ndcY, sticky) {
+  ray.setFromCamera({ x: ndcX, y: ndcY }, centerCam);
+  const hits = ray.intersectObjects(hitMeshes, false);
+  for (const h of hits) {
+    const dd = Math.hypot(h.uv.x - 0.5, h.uv.y - 0.5);
+    const b = h.object.userData.btn;
+    if (dd < 0.5 || (sticky === b && dd < 0.66)) return b;
+  }
+  return null;
+}
+
+function updateInteraction(dt, now) {
+  let ok = false, pinch = false, tx = cur.x, ty = cur.y, closeness = 0;
+  if (!NATIVE && mouse.active) {
+    ok = true; pinch = mouse.down; tx = mouse.x; ty = mouse.y; closeness = pinch ? 1 : 0;
+  } else if (now - hand.t < 350) {
+    ok = true; pinch = hand.pinch; const n = handToNdc(hand.x, hand.y); tx = n.x; ty = n.y;
+    closeness = clamp((0.9 - hand.ratio) / 0.6, 0, 1);
+  }
+  const inView = ok && Math.abs(tx) < 1.08 && Math.abs(ty) < 1.08;
+  if (inView) {
+    if (!cur.vis) { cur.x = tx; cur.y = ty; }
+    const dist = Math.hypot(tx - cur.x, ty - cur.y);
+    const a = 1 - Math.pow(1 - Math.min(1, 0.2 + dist * 6), dt * 60);
+    cur.x += (tx - cur.x) * a; cur.y += (ty - cur.y) * a;
+  }
+  cur.vis = inView;
+  cur.pinchT += (closeness - cur.pinchT) * (1 - Math.exp(-dt * 20));
+  cur.pressT += ((pinch ? 1 : 0) - cur.pressT) * (1 - Math.exp(-dt * 25));
+
+  hovered = cur.vis ? hitTest(cur.x, cur.y, hovered) : null;
+
+  const pinching = cur.vis && pinch;
+  if (pinching && !prevPinch) pressedBtn = hovered;
+  if (!pinching && prevPinch) {
+    if (pressedBtn && pressedBtn === hovered) { pressedBtn.bounce = 1; if (pressedBtn.onPress) pressedBtn.onPress(); }
+    pressedBtn = null;
+  }
+  prevPinch = pinching;
+
+  cursorMesh.visible = cur.vis;
+  cursorMesh.position.set(cur.x * eyeAsp, cur.y, 0);
+  cursorMat.uniforms.uPinch.value = cur.pinchT;
+  cursorMat.uniforms.uPress.value = cur.pressT;
+}
+
+const tmpV = new THREE.Vector3();
+function animateButtons(dt) {
+  for (const b of buttons) {
+    b.h += ((b === hovered ? 1 : 0) - b.h) * (1 - Math.exp(-dt * 14));
+    b.p += ((b === pressedBtn ? 1 : 0) - b.p) * (1 - Math.exp(-dt * 22));
+    b.bounce *= Math.exp(-dt * 5);
+    const s = 1 + 0.16 * b.h - 0.1 * b.p + 0.12 * b.bounce * Math.sin((1 - b.bounce) * 14);
+    b.mesh.scale.setScalar(s);
+    tmpV.copy(b.base).addScaledVector(b.fwd, 0.2 * b.h - 0.06 * b.p);
+    b.mesh.position.copy(tmpV);
+    b.halo.material.opacity = b.h * 0.9;
+  }
+}
+
+function updateHud(now) {
+  let t = '';
+  if (now < status.until) t = status.text;
+  else if (errorMsg) t = errorMsg;
+  else if (handsErr) t = handsErr;
+  else if (!camReady) t = 'Iniciando cámara...';
+  else if (!(NATIVE ? hand.ever && now - hand.t < 1500 : (mouse.active || (hand.ever && now - hand.t < 1500)))) t = 'Mostrá tu mano frente a la cámara';
+  setHud(t);
+}
+
+// ------------------------------------------------------------------ bucle
+const clock = new THREE.Clock();
+const eyeOff = new THREE.Vector3();
+function renderEye(cam) {
+  renderer.clear();
+  renderer.render(scene, cam);
+  renderer.render(overlayScene, overlayCam);
+}
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, clock.getDelta()), now = performance.now();
+  readPose();
+  for (const c of [centerCam, eyeCams[0], eyeCams[1]]) c.quaternion.copy(headQ);
+  centerCam.position.set(0, 0, 0); centerCam.updateMatrixWorld(true);
+  root.updateMatrixWorld(true);
+  updateInteraction(dt, now);
+  animateButtons(dt);
+  updateHud(now);
+
+  if (MONO) {
+    eyeCams[0].position.set(0, 0, 0); eyeCams[0].updateMatrixWorld(true);
+    renderer.setRenderTarget(null); renderer.setViewport(0, 0, W, H); renderer.setScissorTest(false);
+    renderEye(eyeCams[0]);
+    return;
+  }
+  for (let i = 0; i < 2; i++) {
+    eyeOff.set((i === 0 ? -1 : 1) * IPD / 2, 0, 0).applyQuaternion(headQ);
+    eyeCams[i].position.copy(eyeOff); eyeCams[i].updateMatrixWorld(true);
+    renderer.setRenderTarget(rts[i]);
+    renderEye(eyeCams[i]);
+  }
+  renderer.setRenderTarget(null);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.clear();
+  const halfW = Math.floor(W / 2);
+  for (let i = 0; i < 2; i++) {
+    renderer.setViewport(i * halfW, 0, halfW, H);
+    renderer.render(post[i].scene, postCam);
+  }
+}
+
+addEventListener('resize', resize);
+resize();
+startCamera();
+frame();
+window.__app = { cfg, recenter, buttons, centerCam, coverScale, get hovered() { return hovered && hovered.id; }, hand, cur, THREE };

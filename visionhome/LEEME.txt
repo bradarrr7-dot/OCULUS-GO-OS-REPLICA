@@ -1,0 +1,8 @@
+SPATIAL HOME - menu flotante para VR box con camara y manos
+
+- Fondo: camara trasera del celular en doble vista (una imagen por ojo).
+- Control: seguimiento de la mano con la camara. El cursor sigue la punta del indice; pellizcar con pulgar e indice es el clic.
+- Menu: 14 botones de apps (por ahora no hacen nada) y una columna a la izquierda con controles que si funcionan:
+  Centrar, Lente + / -, Ojos + / - (ajustan la correccion de lente y la separacion para tu VR box).
+- Compilacion: Actions > "Build Spatial Home APK". El APK queda en Releases como "spatial-home-latest" (Spatial-Home.apk).
+- Prueba en PC: abrir index.html desde un servidor local con ?mono (mouse como cursor, flechas para girar).
