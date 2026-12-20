@@ -5,7 +5,6 @@ on:
     branches: [main, master]
     paths:
       - 'weblab/**'
-      - 'settings.gradle'
       - '.github/workflows/build-weblab.yml'
 permissions:
   contents: write
@@ -20,9 +19,10 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: current
       - name: Compilar
-        run: gradle :weblab:assembleDebug --no-daemon
+        working-directory: weblab
+        run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: weblab-apk
