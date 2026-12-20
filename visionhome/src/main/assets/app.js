@@ -1,4 +1,5 @@
 import * as THREE from './lib/three.module.min.js';
+import { createGame, SHAPES, COLOR_HEX } from './game.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -129,6 +130,11 @@ function rr(c, x, y, w, h, r) {
 }
 const WHITE = '#fff';
 const G = {
+  mundo(c) {
+    c.fillStyle = WHITE; c.beginPath(); c.moveTo(128, 52); c.lineTo(196, 90); c.lineTo(128, 128); c.lineTo(60, 90); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.72)'; c.beginPath(); c.moveTo(60, 98); c.lineTo(124, 136); c.lineTo(124, 206); c.lineTo(60, 168); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.5)'; c.beginPath(); c.moveTo(196, 98); c.lineTo(132, 136); c.lineTo(132, 206); c.lineTo(196, 168); c.closePath(); c.fill();
+  },
   camara(c) {
     c.fillStyle = WHITE;
     rr(c, 44, 86, 168, 104, 22); c.fill();
@@ -341,7 +347,7 @@ function addButton(o) {
 
 const appButtons = [], pageDots = [];
 const APP_WIN = {
-  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara,
+  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Mundo: () => wins.mundo,
   YouTube: () => webApp('YouTube', 'https://m.youtube.com'), TikTok: () => webApp('TikTok', 'https://www.tiktok.com'),
   Netflix: () => webApp('Netflix', 'https://www.netflix.com'), Google: () => webApp('Google', 'https://www.google.com'),
 };
@@ -349,11 +355,12 @@ const APPS = [
   // fila 1 (4), fila 2 (3): panal curvo
   ['YouTube', '#ff5a5a', '#c4121a', G.youtube], ['TikTok', '#2a2a30', '#050507', G.tiktok],
   ['Netflix', '#3a3a40', '#0c0c0e', G.netflix], ['Reloj', '#34343a', '#0c0c0e', G.reloj],
-  ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google],
+  ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google], ['Mundo', '#62d26f', '#0f7a3a', G.mundo],
 ];
 const ROWS = [
-  { y: 0.38, thetas: [-24, -8, 8, 24] },
-  { y: -0.38, thetas: [-24, -8, 8, 24] },
+  { y: 0.7, thetas: [-16, 0, 16] },
+  { y: 0, thetas: [-16, 0, 16] },
+  { y: -0.7, thetas: [-16, 0, 16] },
 ];
 {
   let k = 0;
@@ -372,7 +379,7 @@ const ROWS = [
   const dt = tex(dc);
   [-0.09, 0, 0.09].forEach((x, i) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.045), new THREE.MeshBasicMaterial({ map: dt, transparent: true, opacity: i === 0 ? 0.95 : 0.4, depthTest: false, depthWrite: false }));
-    m.position.set(x, -0.9, -R); m.renderOrder = 2; root.add(m); pageDots.push(m);
+    m.position.set(x, -0.9, -R); m.renderOrder = 2; m.visible = false; root.add(m); pageDots.push(m);
   });
 }
 
@@ -478,7 +485,6 @@ function closeApp() {
   if (w.onClose) w.onClose(w);
   w.open = false; winState.cur = null;
   for (const b of appButtons) b.mesh.visible = true;
-  for (const d of pageDots) d.visible = true;
 }
 function onWinRegion(w, id) {
   if (id === 'close') { closeApp(); return; }
@@ -865,6 +871,54 @@ async function takeShot(w) {
   if (ok && wins.fotos && wins.fotos.open) { photoInit(); wins.fotos.dirty = true; }
 }
 
+
+// ---------------- Mundo de fisicas (el motor esta en game.js)
+const game = createGame({ scene, centerCam, bgMat, camOk: () => camReady });
+{
+  createWindow({
+    id: 'mundo', cw: 1500, ch: 540, worldW: 2.0, y: -1.02, lastV: -1,
+    onOpen(w) {
+      game.enter(); w.lastV = -1; w.dirty = true;
+      flash('Puño: caminar | Mano abierta: saltar | Gesto OK: acción', 7000);
+    },
+    onClose() { game.exit(); },
+    tick(w, now) { if (w.lastV !== game.S.version) { w.lastV = game.S.version; return true; } return false; },
+    draw(w) {
+      const c = w.ctx, S = game.S, now = performance.now();
+      c.fillStyle = '#fff'; c.font = '700 54px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Mundo', 60, 78);
+      const on = 'rgba(77,163,255,0.85)', off = 'rgba(255,255,255,0.20)';
+      [['m_construir', 'Construir', 'construir'], ['m_objetos', 'Objetos', 'objetos'], ['m_borrar', 'Borrar', 'borrar']].forEach((m, i) => {
+        btn(w, m[0], 300 + i * 340, 36, 300, 84, S.mode === m[2] ? on : off, '#fff', m[1], 40, { weight: 600 });
+      });
+      if (S.mode === 'objetos') {
+        SHAPES.forEach((sh, i) => btn(w, 's_' + sh.id, 100 + i * 280, 150, 250, 84, S.shape === sh.id ? on : off, '#fff', sh.label, 36, { weight: 600 }));
+      } else {
+        c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = '500 36px ' + FONT; c.textAlign = 'center';
+        c.fillText(S.mode === 'construir' ? 'Apuntá y hacé el gesto OK para poner un bloque fijo (mantené para pintar)' : 'Apuntá a un bloque y hacé el gesto OK para quitarlo', 750, 192);
+      }
+      btn(w, 'color', 100, 264, 300, 84, off, '#fff', null);
+      c.fillStyle = COLOR_HEX[S.color]; c.beginPath(); c.arc(190, 306, 28, 0, TAU); c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke();
+      c.fillStyle = '#fff'; c.font = '600 36px ' + FONT; c.textAlign = 'left'; c.fillText('Color', 245, 308);
+      btn(w, 'fondo', 440, 264, 300, 84, off, '#fff', S.bgCam ? 'Fondo: cámara' : 'Fondo: oscuro', 34, { weight: 600 });
+      btn(w, 'saltar', 780, 264, 300, 84, off, '#fff', 'Saltar', 38, { weight: 600 });
+      btn(w, 'limpiar', 1120, 264, 300, 84, S.clearArm && now < S.clearArm ? 'rgba(255,90,90,0.85)' : off, '#fff', S.clearArm && now < S.clearArm ? 'Tocá de nuevo' : 'Limpiar todo', 34, { weight: 600 });
+      c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = '500 28px ' + FONT; c.textAlign = 'left';
+      c.fillText('Bloques: ' + game.blockCount() + '   Objetos: ' + game.dynCount(), 60, 470);
+    },
+    onRegion(id, w) {
+      const now = performance.now();
+      if (id.startsWith('m_')) game.setMode(id.slice(2));
+      else if (id.startsWith('s_')) game.setShape(id.slice(2));
+      else if (id === 'color') game.cycleColor();
+      else if (id === 'fondo') game.toggleBg();
+      else if (id === 'saltar') gameJump = true;
+      else if (id === 'limpiar') { if (game.clearAll(now)) flash('Mundo vaciado', 2000); else flash('Tocá "Limpiar todo" otra vez para borrar los bloques', 3000); }
+      w.dirty = true;
+    },
+  });
+}
+let gameJump = false, gameIn = null;
+
 // ---------------- Navegador interno (Chromium en una pantalla virtual; la imagen llega como cuadros)
 const webLog = []; window.__webLog = webLog;
 function nativeCall(name, ...a) {
@@ -1105,6 +1159,7 @@ function onHands(res) {
   }
   const L = an[pi].L, size = an[pi].size, raw = an[pi].raw, others = an[pi].others;
   hand.ratio = hand.ever ? hand.ratio * 0.5 + raw * 0.5 : raw;
+  hand.sz = hand.sz ? hand.sz * 0.6 + size * 0.4 : size;
   hand.ok = an[pi].ok;
   // gesto de desplazar (rueda del raton): indice y medio juntos y estirados, anular y menique cerrados
   const two = ext(L, 8, 6) && ext(L, 12, 10) && !ext(L, 16, 14) && !ext(L, 20, 18) && d(L[8], L[12]) / size < 0.6;
@@ -1305,7 +1360,7 @@ function updateInteraction(dt, now) {
     pressedBtn = null; pressedReg = null; pressedWin = null; holdT = 0; holdDone = false;
   }
   // mantener el clic 3 segundos en un lugar vacio: trae el menu adonde estas mirando
-  if (pinching && !hovered && !hr && prevPinch) {
+  if (pinching && !hovered && !hr && prevPinch && !game.active) {
     if (Math.hypot(cur.x - holdX, cur.y - holdY) > 0.18) { holdX = cur.x; holdY = cur.y; holdT = 0; }
     else if (!holdDone) {
       holdT += dt;
@@ -1313,6 +1368,8 @@ function updateInteraction(dt, now) {
     }
   } else if (pinching) { holdT = 0; }
   prevPinch = pinching;
+  gameIn = game.active ? { pinch: pinching, x: cur.x, y: cur.y, vis: cur.vis, overUI: !!(hovered || hr), walk: live && hand.fist, jump: live && hand.open, size: hand.sz || 0.2, jumpNow: gameJump } : null;
+  gameJump = false;
 
   cursorMesh.visible = cur.vis;
   cursorMesh.position.set(cur.x * eyeAsp, cur.y, 0);
@@ -1347,7 +1404,7 @@ function updateHud(now) {
 
 // ------------------------------------------------------------------ bucle
 const clock = new THREE.Clock();
-const eyeOff = new THREE.Vector3();
+const eyeOff = new THREE.Vector3(), tmpZero = new THREE.Vector3();
 function renderEye(cam) {
   renderer.clear();
   renderer.render(scene, cam);
@@ -1358,9 +1415,14 @@ function frame() {
   const dt = Math.min(0.1, clock.getDelta()), now = performance.now();
   readPose();
   for (const c of [centerCam, eyeCams[0], eyeCams[1]]) c.quaternion.copy(headQ);
-  centerCam.position.set(0, 0, 0); centerCam.updateMatrixWorld(true);
+  if (game.active) { root.position.copy(game.eye); centerCam.position.copy(game.eye); } else { root.position.set(0, 0, 0); centerCam.position.set(0, 0, 0); }
+  centerCam.updateMatrixWorld(true);
   root.updateMatrixWorld(true);
   updateInteraction(dt, now);
+  if (game.active) {
+    if (gameIn) game.update(dt, now, gameIn);
+    root.position.copy(game.eye); centerCam.position.copy(game.eye); centerCam.updateMatrixWorld(true); root.updateMatrixWorld(true);
+  }
   animateButtons(dt);
   updateWindows(dt, now);
   updateHud(now);
@@ -1368,14 +1430,15 @@ function frame() {
   updateDbg(now);
 
   if (MONO) {
-    eyeCams[0].position.set(0, 0, 0); eyeCams[0].updateMatrixWorld(true);
+    eyeCams[0].position.copy(game.active ? game.eye : tmpZero); eyeCams[0].updateMatrixWorld(true);
     renderer.setRenderTarget(null); renderer.setViewport(0, 0, W, H); renderer.setScissorTest(false);
     renderEye(eyeCams[0]);
     return;
   }
   for (let i = 0; i < 2; i++) {
     eyeOff.set((i === 0 ? -1 : 1) * IPD / 2, 0, 0).applyQuaternion(headQ);
-    eyeCams[i].position.copy(eyeOff); eyeCams[i].updateMatrixWorld(true);
+    if (game.active) eyeCams[i].position.copy(eyeOff).add(game.eye); else eyeCams[i].position.copy(eyeOff);
+    eyeCams[i].updateMatrixWorld(true);
     renderer.setRenderTarget(rts[i]);
     renderEye(eyeCams[i]);
   }
@@ -1394,7 +1457,7 @@ addEventListener('resize', resize);
 resize();
 startCamera();
 frame();
-window.__app = { wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { game, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
