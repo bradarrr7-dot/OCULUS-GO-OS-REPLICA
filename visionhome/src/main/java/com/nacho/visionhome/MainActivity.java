@@ -142,6 +142,54 @@ public class MainActivity extends Activity implements SensorEventListener {
             @JavascriptInterface
             public String webError() { return webHost.error(); }
 
+            private ByteArrayOutputStream shotBuf;
+
+            /** guardado de fotos de la camara: llegan en pedazos en base64 */
+            @JavascriptInterface
+            public void shotBegin() { shotBuf = new ByteArrayOutputStream(); }
+
+            @JavascriptInterface
+            public void shotChunk(String b64) {
+                try { if (shotBuf != null) shotBuf.write(android.util.Base64.decode(b64, android.util.Base64.DEFAULT)); } catch (Throwable ignored) { }
+            }
+
+            @JavascriptInterface
+            public String shotEnd() {
+                try {
+                    byte[] data = shotBuf == null ? new byte[0] : shotBuf.toByteArray();
+                    shotBuf = null;
+                    if (data.length < 1000) return "vacia";
+                    String name = "SpatialHome_" + new java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".jpg";
+                    android.content.ContentValues cv = new android.content.ContentValues();
+                    cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+                    cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    java.io.OutputStream os;
+                    Uri uri = null;
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Spatial Home");
+                        cv.put(MediaStore.Images.Media.IS_PENDING, 1);
+                        uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                        if (uri == null) return "sin_uri";
+                        os = getContentResolver().openOutputStream(uri);
+                    } else {
+                        java.io.File dir = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES), "Spatial Home");
+                        if (!dir.exists() && !dir.mkdirs()) return "sin_carpeta";
+                        java.io.File f = new java.io.File(dir, name);
+                        os = new java.io.FileOutputStream(f);
+                        cv.put(MediaStore.Images.Media.DATA, f.getAbsolutePath());
+                        uri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                    }
+                    if (os == null) return "sin_salida";
+                    os.write(data); os.close();
+                    if (Build.VERSION.SDK_INT >= 29 && uri != null) {
+                        android.content.ContentValues done = new android.content.ContentValues();
+                        done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                        getContentResolver().update(uri, done, null, null);
+                    }
+                    return "ok";
+                } catch (Throwable t) { return String.valueOf(t); }
+            }
+
             /** true si la app puede leer fotos (permiso completo o parcial) */
             @JavascriptInterface
             public boolean photoAccess() {

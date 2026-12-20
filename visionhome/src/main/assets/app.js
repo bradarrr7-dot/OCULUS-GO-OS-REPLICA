@@ -129,6 +129,15 @@ function rr(c, x, y, w, h, r) {
 }
 const WHITE = '#fff';
 const G = {
+  camara(c) {
+    c.fillStyle = WHITE;
+    rr(c, 44, 86, 168, 104, 22); c.fill();
+    rr(c, 92, 66, 72, 36, 12); c.fill();
+    c.fillStyle = '#3c4048'; c.beginPath(); c.arc(128, 138, 36, 0, TAU); c.fill();
+    c.fillStyle = '#7d8696'; c.beginPath(); c.arc(128, 138, 24, 0, TAU); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.8)'; c.beginPath(); c.arc(118, 128, 8, 0, TAU); c.fill();
+    c.fillStyle = '#ff5e62'; c.beginPath(); c.arc(188, 108, 7, 0, TAU); c.fill();
+  },
   fotos(c) {
     c.fillStyle = WHITE; c.beginPath(); c.arc(100, 90, 17, 0, TAU); c.fill();
     c.beginPath(); c.moveTo(54, 180); c.lineTo(104, 112); c.lineTo(140, 158); c.lineTo(164, 130); c.lineTo(204, 180); c.closePath(); c.fill();
@@ -332,7 +341,7 @@ function addButton(o) {
 
 const appButtons = [], pageDots = [];
 const APP_WIN = {
-  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos,
+  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara,
   YouTube: () => webApp('YouTube', 'https://m.youtube.com'), TikTok: () => webApp('TikTok', 'https://www.tiktok.com'),
   Netflix: () => webApp('Netflix', 'https://www.netflix.com'), Google: () => webApp('Google', 'https://www.google.com'),
 };
@@ -340,11 +349,11 @@ const APPS = [
   // fila 1 (4), fila 2 (3): panal curvo
   ['YouTube', '#ff5a5a', '#c4121a', G.youtube], ['TikTok', '#2a2a30', '#050507', G.tiktok],
   ['Netflix', '#3a3a40', '#0c0c0e', G.netflix], ['Reloj', '#34343a', '#0c0c0e', G.reloj],
-  ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Google', '#ffffff', '#dfe3ea', G.google],
+  ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google],
 ];
 const ROWS = [
   { y: 0.38, thetas: [-24, -8, 8, 24] },
-  { y: -0.38, thetas: [-16, 0, 16] },
+  { y: -0.38, thetas: [-24, -8, 8, 24] },
 ];
 {
   let k = 0;
@@ -762,6 +771,100 @@ createWindow({
 });
 
 
+
+// ---------------- Camara: el obturador pide confirmar con un gesto (mano abierta y luego puno)
+{
+  const VF = { x: 150, y: 120, w: 1000, h: 750 };
+  const w = createWindow({
+    id: 'camara', cw: 1300, ch: 1260, worldW: 1.75, y: 0.03, st: 'idle', msg: '', msgUntil: 0, sawOpen: false, openT: 0, cT: 0, flashT: -9999, busy: false,
+    onOpen(w) {
+      w.st = 'idle'; w.msg = ''; w.sawOpen = false;
+      const vt = bgMat.uniforms.tVideo.value;
+      w.content.material.map = vt || null; w.content.material.color.set(vt ? 0xffffff : 0x111111); w.content.material.needsUpdate = true;
+      const asp = video.videoWidth ? video.videoWidth / video.videoHeight : 4 / 3, box = VF.w / VF.h;
+      const k = asp >= box ? [1, box / asp] : [asp / box, 1];
+      w.content.scale.set(k[0], k[1], 1);
+    },
+    onClose(w) { w.st = 'idle'; },
+    draw(w) {
+      const c = w.ctx, cw = w.cv.width;
+      c.fillStyle = '#fff'; c.font = '700 58px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Cámara', 70, 70);
+      c.fillStyle = '#000'; rr(c, VF.x - 4, VF.y - 4, VF.w + 8, VF.h + 8, 22); c.fill();
+      // estado
+      c.textAlign = 'center'; c.font = '600 40px ' + FONT;
+      if (w.st === 'confirm') {
+        const chip = (x, label, on) => {
+          rr(c, x, 905, 380, 70, 35); c.fillStyle = on ? 'rgba(80,200,120,0.85)' : 'rgba(255,255,255,0.18)'; c.fill();
+          c.fillStyle = '#fff'; c.font = '600 34px ' + FONT; c.fillText(label, x + 190, 941);
+        };
+        chip(cw / 2 - 410, '1  Mano abierta', w.sawOpen); chip(cw / 2 + 30, '2  Cerrá el puño', false);
+        c.fillStyle = 'rgba(255,255,255,0.8)'; c.font = '500 32px ' + FONT; c.fillText('Confirmá la foto con el gesto', cw / 2, 1012);
+      } else {
+        c.fillStyle = 'rgba(255,255,255,0.85)'; c.font = '600 40px ' + FONT;
+        c.fillText(w.msg || 'Apretá el obturador y confirmá con el gesto', cw / 2, 940);
+      }
+      if (w.st !== 'confirm') {
+        c.fillStyle = 'rgba(255,255,255,0.95)'; c.beginPath(); c.arc(cw / 2, 1075, 66, 0, TAU); c.fill();
+        c.lineWidth = 8; c.strokeStyle = 'rgba(255,255,255,0.6)'; c.beginPath(); c.arc(cw / 2, 1075, 80, 0, TAU); c.stroke();
+        w.regions.push({ id: 'shot', x: cw / 2 - 80, y: 995, w: 160, h: 160 });
+        if (w.hover === 'shot') { c.lineWidth = 6; c.strokeStyle = '#4da3ff'; c.beginPath(); c.arc(cw / 2, 1075, 88, 0, TAU); c.stroke(); }
+      }
+    },
+    onRegion(id, w) {
+      if (id === 'shot' && w.st !== 'confirm' && !w.busy) { w.st = 'confirm'; w.cT = performance.now(); w.sawOpen = false; w.msg = ''; w.dirty = true; }
+    },
+    tick(w, now) {
+      if (w.st === 'confirm') {
+        if (hand.open && now - hand.t < 350) { if (!w.sawOpen) { w.sawOpen = true; w.dirty = true; } w.openT = now; }
+        else if (w.sawOpen && hand.fist && now - hand.t < 350 && now - w.openT < 3000) { w.st = 'idle'; w.sawOpen = false; w.dirty = true; takeShot(w); }
+        else if (w.sawOpen && now - w.openT > 3000) { w.sawOpen = false; w.dirty = true; }
+        if (w.st === 'confirm' && now - w.cT > 12000) { w.st = 'idle'; w.msg = 'Foto cancelada'; w.msgUntil = now + 2500; w.dirty = true; }
+      } else if (w.msg && now > w.msgUntil && w.msgUntil) { w.msg = ''; w.msgUntil = 0; w.dirty = true; }
+      const f = clamp(1 - (now - w.flashT) / 450, 0, 1);
+      w.flash.material.opacity = f * 0.85 * w.anim;
+      return false;
+    },
+  });
+  const unit = new THREE.PlaneGeometry(VF.w / w.cv.width * w.worldW, VF.h / w.cv.height * w.worldH);
+  const px = ((VF.x + VF.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (VF.y + VF.h / 2) / w.cv.height) * w.worldH;
+  const cm = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: 0x111111, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+  cm.position.set(px, py, 0.004); cm.renderOrder = 6; w.mesh.add(cm); w.content = cm;
+  const fl = new THREE.Mesh(unit, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthTest: false, depthWrite: false }));
+  fl.position.set(px, py, 0.006); fl.renderOrder = 7; w.mesh.add(fl); w.flash = fl;
+}
+window.__shots = [];
+function frameB64() {
+  const cv = document.createElement('canvas'); cv.width = video.videoWidth || 640; cv.height = video.videoHeight || 480;
+  cv.getContext('2d').drawImage(video, 0, 0, cv.width, cv.height);
+  return cv.toDataURL('image/jpeg', 0.92).split(',')[1];
+}
+function blobB64(blob) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob); });
+}
+async function takeShot(w) {
+  w.busy = true; w.flashT = performance.now();
+  let b64 = null, how = 'cuadro';
+  try { b64 = frameB64(); } catch (e) { b64 = null; }
+  try {   // foto en maxima resolucion de la camara, si el sistema la ofrece
+    const tr = video.srcObject && video.srcObject.getVideoTracks()[0];
+    if (window.ImageCapture && tr) {
+      const blob = await Promise.race([new ImageCapture(tr).takePhoto(), new Promise((_, rej) => setTimeout(() => rej(new Error('tiempo')), 4000))]);
+      const big = await blobB64(blob); if (big && big.length > 1000) { b64 = big; how = 'completa'; }
+    }
+  } catch (e) { /* queda el cuadro de la vista previa */ }
+  let ok = false;
+  if (b64 && NATIVE) {
+    try {
+      window.VH.shotBegin();
+      for (let i = 0; i < b64.length; i += 262144) window.VH.shotChunk(b64.slice(i, i + 262144));
+      ok = window.VH.shotEnd() === 'ok';
+    } catch (e) { ok = false; }
+  } else if (b64) { window.__shots.push([how, b64.length]); ok = true; }
+  w.busy = false; w.msg = ok ? 'Foto guardada en Galería (' + how + ')' : 'No se pudo guardar la foto'; w.msgUntil = performance.now() + 3500; w.dirty = true;
+  flash(ok ? 'Foto guardada' : 'No se pudo guardar la foto', 2500);
+  if (ok && wins.fotos && wins.fotos.open) { photoInit(); wins.fotos.dirty = true; }
+}
+
 // ---------------- Navegador interno (Chromium en una pantalla virtual; la imagen llega como cuadros)
 const webLog = []; window.__webLog = webLog;
 function nativeCall(name, ...a) {
@@ -1006,6 +1109,12 @@ function onHands(res) {
   // gesto de desplazar (rueda del raton): indice y medio juntos y estirados, anular y menique cerrados
   const two = ext(L, 8, 6) && ext(L, 12, 10) && !ext(L, 16, 14) && !ext(L, 20, 18) && d(L[8], L[12]) / size < 0.6;
   hand.twoN = two ? Math.min(6, (hand.twoN || 0) + 1) : Math.max(0, (hand.twoN || 0) - 2);
+  const e4 = ext(L, 8, 6) + ext(L, 12, 10) + ext(L, 16, 14) + ext(L, 20, 18);
+  const isOpen = e4 === 4 && d(L[4], L[17]) / size > 0.9;
+  const isFist = e4 === 0 && d(L[12], L[0]) / size < 1.15 && d(L[8], L[0]) / size < 1.25;
+  hand.openN = isOpen ? Math.min(6, (hand.openN || 0) + 1) : Math.max(0, (hand.openN || 0) - 2);
+  hand.fistN = isFist ? Math.min(6, (hand.fistN || 0) + 1) : Math.max(0, (hand.fistN || 0) - 2);
+  hand.open = hand.openN >= 2 && !hand.duoOn; hand.fist = hand.fistN >= 2 && !hand.duoOn;
   hand.scroll = hand.twoN >= 3 && !hand.duoOn;
   if (hand.scroll || hand.duoOn) hand.pinch = false;
   else if (!hand.pinch && hand.ratio < 0.30 && hand.ok) hand.pinch = true;
