@@ -200,6 +200,33 @@ const G = {
     c.beginPath(); c.arc(0, 0, 50, 0, TAU); c.fill(); c.restore();
     c.fillStyle = '#6b707a'; c.beginPath(); c.arc(128, 124, 22, 0, TAU); c.fill();
   },
+  youtube(c) {
+    c.strokeStyle = WHITE; c.lineWidth = 11; c.beginPath(); c.arc(128, 124, 68, 0, TAU); c.stroke();
+    c.fillStyle = WHITE; c.beginPath(); c.moveTo(108, 92); c.lineTo(108, 156); c.lineTo(160, 124); c.closePath(); c.fill();
+  },
+  tiktok(c) {
+    c.fillStyle = WHITE; c.strokeStyle = WHITE; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.ellipse(104, 164, 25, 20, -0.3, 0, TAU); c.fill();
+    c.lineWidth = 14; c.beginPath(); c.moveTo(124, 160); c.lineTo(124, 66); c.stroke();
+    c.beginPath(); c.moveTo(124, 66); c.quadraticCurveTo(128, 100, 172, 106); c.stroke();
+  },
+  netflix(c) {
+    c.fillStyle = WHITE; rr(c, 50, 70, 156, 100, 16); c.fill();
+    c.fillStyle = '#b3001b'; rr(c, 60, 80, 136, 80, 8); c.fill();
+    c.fillStyle = WHITE; c.beginPath(); c.moveTo(112, 98); c.lineTo(112, 142); c.lineTo(150, 120); c.closePath(); c.fill();
+    c.fillRect(100, 182, 56, 9);
+  },
+  calculadora(c) {
+    c.fillStyle = WHITE; rr(c, 68, 48, 120, 156, 16); c.fill();
+    c.fillStyle = '#4a5260'; rr(c, 80, 60, 96, 32, 6); c.fill();
+    c.fillStyle = '#ff9f0a';
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) { rr(c, 80 + q * 34, 104 + r * 32, 28, 24, 6); c.fill(); }
+  },
+  google(c) {
+    c.strokeStyle = '#3d7bf5'; c.lineWidth = 15; c.lineCap = 'round';
+    c.beginPath(); c.arc(116, 112, 48, 0, TAU); c.stroke();
+    c.beginPath(); c.moveTo(152, 148); c.lineTo(190, 186); c.stroke();
+  },
   centrar(c) {
     c.strokeStyle = WHITE; c.fillStyle = WHITE; c.lineWidth = 9; c.lineCap = 'round';
     c.beginPath(); c.arc(128, 124, 46, 0, TAU); c.stroke();
@@ -298,23 +325,21 @@ function addButton(o) {
 }
 
 const APPS = [
-  // fila 1 (5), fila 2 (4), fila 3 (5)
-  ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Música', '#ff6f8a', '#d81e5b', G.musica], ['Videos', '#6a78ff', '#2b2fa3', G.videos],
-  ['Navegador', '#58c8ff', '#1769e0', G.navegador], ['Mensajes', '#62f27f', '#18a93c', G.mensajes],
-  ['Correo', '#62b8ff', '#1e66ff', G.correo], ['Notas', '#ffe36e', '#f2b300', G.notas], ['Calendario', '#ffffff', '#e4e4ea', G.calendario], ['Mapas', '#84e98b', '#25a244', G.mapas],
-  ['Reloj', '#34343a', '#0c0c0e', G.reloj], ['Archivos', '#58aaff', '#2a6fdb', G.archivos], ['Tienda', '#ffa062', '#ff5a36', G.tienda],
-  ['Juegos', '#b98aff', '#6a35e0', G.juegos], ['Ajustes', '#a4a9b1', '#5a5f68', G.ajustes],
+  // fila 1 (4), fila 2 (3): panal curvo
+  ['YouTube', '#ff5a5a', '#c4121a', G.youtube], ['TikTok', '#2a2a30', '#050507', G.tiktok],
+  ['Netflix', '#3a3a40', '#0c0c0e', G.netflix], ['Reloj', '#34343a', '#0c0c0e', G.reloj],
+  ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Google', '#ffffff', '#dfe3ea', G.google],
 ];
 const ROWS = [
-  { y: 0.46, thetas: [-25, -12.5, 0, 12.5, 25] },
-  { y: 0.0, thetas: [-18.75, -6.25, 6.25, 18.75] },
-  { y: -0.46, thetas: [-25, -12.5, 0, 12.5, 25] },
+  { y: 0.26, thetas: [-18.75, -6.25, 6.25, 18.75] },
+  { y: -0.22, thetas: [-12.5, 0, 12.5] },
 ];
 {
   let k = 0;
   for (const row of ROWS) for (const th of row.thetas) {
     const a = APPS[k++];
-    addButton({ label: a[0], c1: a[1], c2: a[2], glyph: a[3], theta: th, y: row.y, size: 0.34 }); // sin accion: solo botones
+    addButton({ label: a[0], c1: a[1], c2: a[2], glyph: a[3], theta: th, y: row.y, size: 0.4,
+      onPress: () => flash(a[0] + ' (aún sin conectar)') });
   }
 }
 
