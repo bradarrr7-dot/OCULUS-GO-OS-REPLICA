@@ -107,6 +107,10 @@ function resize() {
   for (const c of [eyeCams[0], eyeCams[1], centerCam]) { c.aspect = eyeAsp; c.updateProjectionMatrix(); }
   overlayCam.left = -eyeAsp; overlayCam.right = eyeAsp; overlayCam.updateProjectionMatrix();
   bgMat.uniforms.uEyeAsp.value = eyeAsp;
+  handCv.width = Math.round(512 * eyeAsp); handCv.height = 512;
+  if (handTex) handTex.dispose();
+  handTex = new THREE.CanvasTexture(handCv); handTex.minFilter = THREE.LinearFilter; handTex.generateMipmaps = false;
+  handMat.map = handTex; handMat.needsUpdate = true; handMesh.scale.x = eyeAsp; handDrawn = false; handMesh.visible = false;
   for (const r of rts) if (r) r.dispose();
   if (!MONO) {
     for (let i = 0; i < 2; i++) {
@@ -396,6 +400,75 @@ function setHud(text) {
   hudTex.needsUpdate = true;
 }
 
+// ------------------------------------------------------------------ mano gris (como en Quest)
+let handCv = document.createElement('canvas');
+let handTex = null;
+const handMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
+const handMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), handMat);
+handMesh.visible = false; handMesh.renderOrder = 8;
+overlayScene.add(handMesh);
+let handDrawn = false;
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20], [0, 5], [5, 9], [9, 13], [13, 17], [0, 17]];
+const PALM = [0, 1, 5, 9, 13, 17];
+function boneW(a, b, size) {
+  if (a <= 4 && b <= 4 && a !== 0) return size * 0.27;       // pulgar
+  if (a === 0 || b === 0 || (a % 4 === 1 && b % 4 === 1)) return size * 0.30; // palma
+  const k = (a - 1) % 4;                                      // 0 base, 1, 2 punta
+  return size * (0.25 - 0.03 * k);
+}
+function drawHand() {
+  const cw = handCv.width, ch = handCv.height, c = handCv.getContext('2d');
+  c.clearRect(0, 0, cw, ch);
+  const pts = hand.S.map((q) => { const n = handToNdc(q.x, q.y); return { x: (n.x * 0.5 + 0.5) * cw, y: (0.5 - n.y * 0.5) * ch }; });
+  const size = Math.max(8, Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y));
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const path = (arr) => { c.beginPath(); arr.forEach((i, k) => (k ? c.lineTo(pts[i].x, pts[i].y) : c.moveTo(pts[i].x, pts[i].y))); c.closePath(); };
+  // contorno oscuro
+  c.strokeStyle = 'rgba(50,54,62,1)'; c.fillStyle = 'rgba(50,54,62,1)';
+  for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size) + size * 0.07; c.beginPath(); c.moveTo(pts[a].x, pts[a].y); c.lineTo(pts[b].x, pts[b].y); c.stroke(); }
+  path(PALM); c.lineWidth = size * 0.37; c.stroke(); c.fill();
+  // cuerpo gris
+  c.strokeStyle = 'rgb(152,158,170)'; c.fillStyle = 'rgb(152,158,170)';
+  for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size); c.beginPath(); c.moveTo(pts[a].x, pts[a].y); c.lineTo(pts[b].x, pts[b].y); c.stroke(); }
+  path(PALM); c.lineWidth = size * 0.3; c.stroke(); c.fill();
+  // brillo suave arriba
+  c.strokeStyle = 'rgba(226,230,238,0.30)';
+  const off = size * 0.045;
+  for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size) * 0.38; c.beginPath(); c.moveTo(pts[a].x - off, pts[a].y - off); c.lineTo(pts[b].x - off, pts[b].y - off); c.stroke(); }
+  // articulaciones
+  for (let i = 1; i < 21; i++) {
+    const tip = i % 4 === 0;
+    const lit = hand.pinch && (i === 4 || i === 8);
+    c.fillStyle = lit ? 'rgba(255,255,255,0.95)' : 'rgba(214,219,228,0.5)';
+    c.beginPath(); c.arc(pts[i].x, pts[i].y, size * (tip ? 0.085 : 0.06), 0, TAU); c.fill();
+  }
+  handTex.needsUpdate = true;
+  handMesh.visible = true; handDrawn = true;
+}
+function updateHandVisual(now) {
+  const live = hand.S && now - hand.t < 350;
+  if (live && hand.dirty) { hand.dirty = false; drawHand(); }
+  else if (!live && handDrawn) { handCv.getContext('2d').clearRect(0, 0, handCv.width, handCv.height); handTex.needsUpdate = true; handMesh.visible = false; handDrawn = false; }
+}
+
+// contador de cuadros (se ve los primeros segundos para ajustar el rendimiento)
+const dbgCv = document.createElement('canvas'); dbgCv.width = 384; dbgCv.height = 48;
+const dbgTex = tex(dbgCv);
+const dbgMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.08), new THREE.MeshBasicMaterial({ map: dbgTex, transparent: true, depthTest: false, depthWrite: false }));
+dbgMesh.position.set(0, 0.88, 0); dbgMesh.renderOrder = 9; overlayScene.add(dbgMesh);
+let fpsFrames = 0, fpsT = performance.now(), renderFps = 0;
+function updateDbg(now) {
+  fpsFrames++;
+  if (now - fpsT < 1000) return;
+  renderFps = Math.round(fpsFrames * 1000 / (now - fpsT)); handFps = handCount; handCount = 0; fpsFrames = 0; fpsT = now;
+  const c = dbgCv.getContext('2d'); c.clearRect(0, 0, 384, 48);
+  if (now > 30000) { dbgMesh.visible = false; return; }
+  c.font = '600 24px system-ui, Roboto, sans-serif'; c.fillStyle = 'rgba(255,255,255,0.85)'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.shadowColor = 'rgba(0,0,0,0.8)'; c.shadowBlur = 6;
+  c.fillText(renderFps + ' fps | manos ' + handFps + '/s', 192, 26);
+  dbgTex.needsUpdate = true;
+}
+
 // ------------------------------------------------------------------ orientacion de la cabeza
 const headQ = new THREE.Quaternion();
 const basis = new THREE.Matrix4();
@@ -417,7 +490,8 @@ function readPose() {
 }
 
 // ------------------------------------------------------------------ camara + manos
-const hand = { t: 0, x: 0, y: 0, pinch: false, ratio: 1, ever: false };
+const hand = { t: 0, x: 0, y: 0, pinch: false, ratio: 1, ok: false, ever: false, S: null, dirty: false };
+let handCount = 0, handFps = 0;
 let handsErr = '';
 
 function onHands(res) {
@@ -427,17 +501,25 @@ function onHands(res) {
   const size = Math.max(1e-4, d(L[0], L[9]));          // muneca a base del dedo medio
   const raw = d(L[4], L[8]) / size;                    // pulgar con indice
   hand.ratio = hand.ever ? hand.ratio * 0.5 + raw * 0.5 : raw;
-  if (!hand.pinch && hand.ratio < 0.30) hand.pinch = true;
-  else if (hand.pinch && hand.ratio > 0.45) hand.pinch = false;
-  hand.x = L[8].x; hand.y = L[8].y;                    // punta del indice
-  hand.t = performance.now(); hand.ever = true;
+  // gesto "OK": pulgar e indice se tocan formando un circulo y los otros tres dedos quedan estirados
+  const ext = (tip, pip) => d(L[tip], L[0]) > d(L[pip], L[0]);
+  const others = (ext(12, 10) ? 1 : 0) + (ext(16, 14) ? 1 : 0) + (ext(20, 18) ? 1 : 0);
+  hand.ok = others >= 2;
+  if (!hand.pinch && hand.ratio < 0.30 && hand.ok) hand.pinch = true;
+  else if (hand.pinch && (hand.ratio > 0.45 || others === 0)) hand.pinch = false;
+  hand.x = (L[4].x + L[8].x) / 2; hand.y = (L[4].y + L[8].y) / 2; // punto donde se juntan pulgar e indice
+  const nowT = performance.now();
+  if (!hand.S || nowT - hand.t > 350) hand.S = L.map((q) => ({ x: q.x, y: q.y }));
+  else for (let i = 0; i < 21; i++) { hand.S[i].x += (L[i].x - hand.S[i].x) * 0.6; hand.S[i].y += (L[i].y - hand.S[i].y) * 0.6; }
+  hand.dirty = true;
+  hand.t = nowT; hand.ever = true; handCount++;
 }
 window.__feedHand = (L) => onHands({ multiHandLandmarks: [L] }); // para pruebas
 
 async function startCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }, audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }, audio: false,
     });
     video.srcObject = stream;
     await video.play();
@@ -461,7 +543,11 @@ async function startHands() {
     hands.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
     hands.onResults(onHands);
     await hands.initialize();
+    let lastSend = 0;
     const loop = async () => {
+      const wait = 55 - (performance.now() - lastSend);
+      if (wait > 0) { setTimeout(loop, wait); return; }
+      lastSend = performance.now();
       if (video.readyState >= 2 && video.videoWidth) {
         try { await hands.send({ image: video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
       }
@@ -511,18 +597,19 @@ function hitTest(ndcX, ndcY, sticky) {
 }
 
 function updateInteraction(dt, now) {
-  let ok = false, pinch = false, tx = cur.x, ty = cur.y, closeness = 0;
+  let ok = false, pinch = false, tx = cur.x, ty = cur.y, closeness = 0, base = 0.35;
   if (!NATIVE && mouse.active) {
     ok = true; pinch = mouse.down; tx = mouse.x; ty = mouse.y; closeness = pinch ? 1 : 0;
   } else if (now - hand.t < 350) {
     ok = true; pinch = hand.pinch; const n = handToNdc(hand.x, hand.y); tx = n.x; ty = n.y;
     closeness = clamp((0.9 - hand.ratio) / 0.6, 0, 1);
+    if (hand.ratio < 0.7 || pinch) base = 0.10;           // al cerrar los dedos el cursor casi no se mueve, asi no se corre al hacer clic
   }
   const inView = ok && Math.abs(tx) < 1.08 && Math.abs(ty) < 1.08;
   if (inView) {
     if (!cur.vis) { cur.x = tx; cur.y = ty; }
     const dist = Math.hypot(tx - cur.x, ty - cur.y);
-    const a = 1 - Math.pow(1 - Math.min(1, 0.2 + dist * 6), dt * 60);
+    const a = 1 - Math.pow(1 - Math.min(1, base + dist * 6), dt * 60);
     cur.x += (tx - cur.x) * a; cur.y += (ty - cur.y) * a;
   }
   cur.vis = inView;
@@ -587,6 +674,8 @@ function frame() {
   updateInteraction(dt, now);
   animateButtons(dt);
   updateHud(now);
+  updateHandVisual(now);
+  updateDbg(now);
 
   if (MONO) {
     eyeCams[0].position.set(0, 0, 0); eyeCams[0].updateMatrixWorld(true);
