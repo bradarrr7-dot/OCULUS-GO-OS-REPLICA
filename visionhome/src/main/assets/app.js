@@ -14,7 +14,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('sh_' + k); return v === null ? d : parseFloat(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('sh_' + k, String(v)); } catch (e) { /* sin almacenamiento */ } },
 };
-const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0) };
+const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q', 0.8) };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ mensajes en pantalla
@@ -101,7 +101,7 @@ function resize() {
   renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
   const halfW = MONO ? W : Math.floor(W / 2);
-  const sc = MONO ? 1 : 0.8;
+  const sc = MONO ? 1 : cfg.q;
   rtW = Math.round(halfW * sc); rtH = Math.round(H * sc);
   eyeAsp = rtW / rtH;
   for (const c of [eyeCams[0], eyeCams[1], centerCam]) { c.aspect = eyeAsp; c.updateProjectionMatrix(); }
@@ -227,6 +227,10 @@ const G = {
     c.beginPath(); c.arc(116, 112, 48, 0, TAU); c.stroke();
     c.beginPath(); c.moveTo(152, 148); c.lineTo(190, 186); c.stroke();
   },
+  calidad(c) {
+    c.strokeStyle = WHITE; c.fillStyle = WHITE; c.lineWidth = 9; rr(c, 52, 84, 152, 92, 20); c.stroke();
+    c.font = '800 58px system-ui, Roboto, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('HD', 128, 132);
+  },
   centrar(c) {
     c.strokeStyle = WHITE; c.fillStyle = WHITE; c.lineWidth = 9; c.lineCap = 'round';
     c.beginPath(); c.arc(128, 124, 46, 0, TAU); c.stroke();
@@ -250,8 +254,8 @@ const G = {
 };
 
 function makeIconCanvas(c1, c2, glyph, arg) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 256;
-  const c = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512;
+  const c = cv.getContext('2d'); c.scale(2, 2);
   const g = c.createLinearGradient(0, 16, 0, 232); g.addColorStop(0, c1); g.addColorStop(1, c2);
   c.save(); c.shadowColor = 'rgba(0,0,0,0.38)'; c.shadowBlur = 16; c.shadowOffsetY = 7;
   c.fillStyle = g; c.beginPath(); c.arc(128, 124, 108, 0, TAU); c.fill(); c.restore();
@@ -263,8 +267,8 @@ function makeIconCanvas(c1, c2, glyph, arg) {
 }
 
 function makeLabelCanvas(text) {
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
-  const c = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+  const c = cv.getContext('2d'); c.scale(2, 2);
   c.font = '600 30px system-ui, Roboto, "Segoe UI", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.shadowColor = 'rgba(0,0,0,0.75)'; c.shadowBlur = 8; c.shadowOffsetY = 2;
   c.fillStyle = '#fff'; c.fillText(text, 128, 34);
@@ -289,6 +293,8 @@ function makePillCanvas(w, h) {
   return cv;
 }
 
+const MAXANI = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const texHQ = (cv) => { const t = new THREE.CanvasTexture(cv); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = MAXANI; return t; };
 const tex = (cv) => { const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t; };
 
 // ------------------------------------------------------------------ menu
@@ -300,7 +306,7 @@ const hitMeshes = [];
 const haloTex = tex(makeHaloCanvas());
 
 function addButton(o) {
-  const mat = new THREE.MeshBasicMaterial({ map: tex(makeIconCanvas(o.c1, o.c2, o.glyph, o.arg)), transparent: true, depthTest: false, depthWrite: false });
+  const mat = new THREE.MeshBasicMaterial({ map: texHQ(makeIconCanvas(o.c1, o.c2, o.glyph, o.arg)), transparent: true, depthTest: false, depthWrite: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(o.size, o.size), mat);
   const th = o.theta * Math.PI / 180;
   const base = new THREE.Vector3(R * Math.sin(th), o.y, -R * Math.cos(th));
@@ -311,7 +317,7 @@ function addButton(o) {
   halo.position.z = -0.004; halo.renderOrder = 1; mesh.add(halo);
 
   const label = new THREE.Mesh(new THREE.PlaneGeometry(o.size * 1.5, o.size * 0.375),
-    new THREE.MeshBasicMaterial({ map: tex(makeLabelCanvas(o.label)), transparent: true, depthTest: false, depthWrite: false }));
+    new THREE.MeshBasicMaterial({ map: texHQ(makeLabelCanvas(o.label)), transparent: true, depthTest: false, depthWrite: false }));
   label.position.set(0, -o.size * 0.66, 0.002); label.renderOrder = 3; mesh.add(label);
 
   root.add(mesh);
@@ -335,14 +341,14 @@ const APPS = [
   ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Google', '#ffffff', '#dfe3ea', G.google],
 ];
 const ROWS = [
-  { y: 0.26, thetas: [-18.75, -6.25, 6.25, 18.75] },
-  { y: -0.22, thetas: [-12.5, 0, 12.5] },
+  { y: 0.38, thetas: [-24, -8, 8, 24] },
+  { y: -0.38, thetas: [-16, 0, 16] },
 ];
 {
   let k = 0;
   for (const row of ROWS) for (const th of row.thetas) {
     const a = APPS[k++];
-    const ab = addButton({ label: a[0], c1: a[1], c2: a[2], glyph: a[3], theta: th, y: row.y, size: 0.4,
+    const ab = addButton({ label: a[0], c1: a[1], c2: a[2], glyph: a[3], theta: th, y: row.y, size: 0.52,
       onPress: () => { if (APP_WIN[a[0]]) openApp(APP_WIN[a[0]]()); else flash(a[0] + ' (aún sin conectar)'); } });
     appButtons.push(ab);
   }
@@ -360,7 +366,7 @@ const ROWS = [
 }
 
 // columna de controles a la izquierda (estos si funcionan)
-const CTRL_THETA = -38;
+const CTRL_THETA = -45;
 const status = { text: '', until: 0 };
 function flash(text, ms = 1400) { status.text = text; status.until = performance.now() + ms; }
 function recenter() {
@@ -371,12 +377,13 @@ function recenter() {
   root.rotation.x = clamp(Math.asin(clamp(f.y, -1, 1)), -0.9, 0.9);
 }
 {
-  const CS = 0.2, GAP = 0.3;
+  const CS = 0.28, GAP = 0.37;
   const defs = [
     ['Centrar', G.centrar, 0, () => { recenter(); flash('Menú centrado'); }],
     ['Lente +', G.lente, 1, () => { cfg.k1 = clamp(cfg.k1 + 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Lente -', G.lente, -1, () => { cfg.k1 = clamp(cfg.k1 - 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Ojos +', G.separacion, 1, () => { cfg.sep = clamp(cfg.sep - 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
+    ['Calidad', G.calidad, 0, () => { const qs = [0.7, 0.8, 0.9, 1.0]; let i = qs.findIndex((v) => Math.abs(v - cfg.q) < 0.01); cfg.q = qs[(i + 1) % qs.length]; store.set('q', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }],
     ['Ojos -', G.separacion, -1, () => { cfg.sep = clamp(cfg.sep + 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
   ];
   const th = CTRL_THETA * Math.PI / 180;
@@ -398,7 +405,7 @@ const winState = { cur: null };
 
 function createWindow(def) {
   const cv = document.createElement('canvas'); cv.width = def.cw; cv.height = def.ch;
-  const t = tex(cv);
+  const t = texHQ(cv);
   const worldH = def.worldW * def.ch / def.cw;
   const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(def.worldW, worldH), mat);
@@ -418,10 +425,10 @@ function drawChrome(w) {
   const h = c.createLinearGradient(0, 0, 0, ch * 0.3); h.addColorStop(0, 'rgba(255,255,255,0.14)'); h.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = h; c.fillRect(0, 0, cw, ch * 0.3); c.restore();
   w.regions = [];
-  btn(w, 'close', cw / 2 - 36, ch - 104, 72, 72, 'rgba(255,255,255,0.18)', '#fff', null);
-  c.strokeStyle = '#fff'; c.lineWidth = 7; c.lineCap = 'round';
-  const cx = cw / 2, cy = ch - 68;
-  c.beginPath(); c.moveTo(cx - 14, cy - 14); c.lineTo(cx + 14, cy + 14); c.moveTo(cx + 14, cy - 14); c.lineTo(cx - 14, cy + 14); c.stroke();
+  btn(w, 'close', cw / 2 - 50, ch - 126, 100, 100, 'rgba(255,255,255,0.22)', '#fff', null);
+  c.strokeStyle = '#fff'; c.lineWidth = 9; c.lineCap = 'round';
+  const cx = cw / 2, cy = ch - 76;
+  c.beginPath(); c.moveTo(cx - 19, cy - 19); c.lineTo(cx + 19, cy + 19); c.moveTo(cx + 19, cy - 19); c.lineTo(cx - 19, cy + 19); c.stroke();
 }
 
 function btn(w, id, x, y, wd, ht, fill, fg, label, px, o) {
@@ -473,6 +480,7 @@ function updateWindows(dt, now) {
     w.mesh.scale.setScalar(0.88 + 0.12 * w.anim);
     if (w.open) {
       // inercia del desplazamiento
+      if (w.autoDir && w.autoT > 0.3) { w.scrollV = 0; scrollWin(w, w.autoDir * 750 * dt); }
       if (!w.holding && Math.abs(w.scrollV) > 1) { scrollWin(w, w.scrollV * dt); w.scrollV *= Math.exp(-dt * 3.2); } else w.scrollV = 0;
       if (w.dirty || (w.tick && w.tick(w, now))) redrawWin(w, now);
     }
@@ -508,7 +516,7 @@ function handLine(c, ang, len, wd, col, tail) {
   c.beginPath(); c.moveTo(0, tail || 0); c.lineTo(0, -len); c.stroke(); c.restore();
 }
 createWindow({
-  id: 'reloj', cw: 1200, ch: 760, worldW: 2.0, y: 0.03,
+  id: 'reloj', cw: 1200, ch: 800, worldW: 2.2, y: 0.03,
   tick(w, now) {
     const sec = Math.floor(Date.now() / (sw.running ? 80 : 1000));
     if (sec !== w._last) { w._last = sec; return true; }
@@ -603,7 +611,7 @@ function calcPress(id) {
 }
 const calcLabelAC = () => ((calc.disp !== '0' && !calc.fresh) ? 'C' : 'AC');
 createWindow({
-  id: 'calc', cw: 820, ch: 1260, worldW: 1.2, y: 0.02,
+  id: 'calc', cw: 820, ch: 1260, worldW: 1.25, y: 0.02,
   draw(w) {
     const c = w.ctx, cw = w.cv.width;
     let t = calc.disp.replace('.', ',');
@@ -630,6 +638,7 @@ createWindow({
 // ---------------- Fotos (con desplazamiento, como la rueda del raton)
 const photos = { n: 0, ids: [], access: true, imgs: new Map(), view: -1, demo: false };
 const PH = { cols: 5, cell: 190, gap: 14, top: 140, bottom: 745 };
+function endAuto(w) { if (w.autoDir && w.autoT < 0.3) w.scrollV = w.autoDir * 1100; w.autoDir = 0; w.autoT = 0; }
 function demoUrl(id, size) {
   const cv = document.createElement('canvas'); cv.width = size; cv.height = Math.round(size * 0.75);
   const c = cv.getContext('2d'), hue = (parseInt(id, 10) * 47) % 360;
@@ -674,7 +683,7 @@ function drawCover(c, im, x, y, s) {
   c.drawImage(im, sx, sy, m, m, x, y, s, s);
 }
 createWindow({
-  id: 'fotos', cw: 1300, ch: 850, worldW: 2.2, y: 0.03,
+  id: 'fotos', cw: 1300, ch: 930, worldW: 2.4, y: 0.03,
   onOpen() { photoInit(); },
   draw(w) {
     const c = w.ctx, cw = w.cv.width;
@@ -727,9 +736,14 @@ createWindow({
       }
     }
     c.restore();
-    if (w.scrollMax > 0) {   // barra de desplazamiento
+    if (w.scrollMax > 0) {   // barra de desplazamiento y botones para subir y bajar (apretar o mantener)
       const bh = Math.max(60, vh * vh / contentH), by = top + (vh - bh) * (w.scroll / w.scrollMax);
-      rr(c, cw - 40, by, 9, bh, 4.5); c.fillStyle = 'rgba(255,255,255,0.45)'; c.fill();
+      rr(c, cw - 22, by, 9, bh, 4.5); c.fillStyle = 'rgba(255,255,255,0.45)'; c.fill();
+      const bx = cw - 128, up = w.scroll > 1, dn = w.scroll < w.scrollMax - 1;
+      btn(w, 'sup', bx, 300, 100, 100, up ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.07)', '#fff', null);
+      btn(w, 'sdn', bx, 460, 100, 100, dn ? 'rgba(255,255,255,0.24)' : 'rgba(255,255,255,0.07)', '#fff', null);
+      c.fillStyle = up ? '#fff' : 'rgba(255,255,255,0.3)'; c.beginPath(); c.moveTo(bx + 50, 336); c.lineTo(bx + 24, 372); c.lineTo(bx + 76, 372); c.closePath(); c.fill();
+      c.fillStyle = dn ? '#fff' : 'rgba(255,255,255,0.3)'; c.beginPath(); c.moveTo(bx + 50, 524); c.lineTo(bx + 24, 488); c.lineTo(bx + 76, 488); c.closePath(); c.fill();
     }
   },
   onRegion(id) {
@@ -1037,6 +1051,10 @@ function updateInteraction(dt, now) {
     if (ww) { ww.press = pressedReg; ww.dirty = true; }
     holdT = 0; holdDone = false; holdX = cur.x; holdY = cur.y;
   }
+  // botones de subir/bajar: un toque da un empujon, mantener apretado desliza sin parar
+  const autoOn = pinching && pressedReg && (pressedReg === 'sup' || pressedReg === 'sdn') && pressedWin && pressedWin === ww && hr === pressedReg;
+  if (autoOn) { ww.autoDir = pressedReg === 'sup' ? -1 : 1; ww.autoT = (ww.autoT || 0) + dt; }
+  else if (pressedWin && pressedWin.autoDir) endAuto(pressedWin);
   if (!pinching && prevPinch) {
     if (pressedBtn && pressedBtn === hovered) { pressedBtn.bounce = 1; if (pressedBtn.onPress) pressedBtn.onPress(); }
     else if (pressedReg && pressedReg === hr && pressedWin === winState.cur) onWinRegion(pressedWin, pressedReg);
