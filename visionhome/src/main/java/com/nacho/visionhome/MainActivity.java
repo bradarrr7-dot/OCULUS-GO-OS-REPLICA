@@ -55,6 +55,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private final Object lock = new Object();
     private volatile boolean hasPose = false;
     private PermissionRequest pendingCam;
+    private WebHost webHost;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -67,6 +68,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
         web = new WebView(this);
         setContentView(web);
+        webHost = new WebHost(this);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -81,6 +83,11 @@ public class MainActivity extends Activity implements SensorEventListener {
                     return super.shouldInterceptRequest(view, request);
                 }
                 String path = request.getUrl().getPath();
+                if (path != null && path.equals("/webframe")) {
+                    int after = 0;
+                    try { after = Integer.parseInt(request.getUrl().getQueryParameter("after")); } catch (Throwable ignored) { }
+                    return webHost.frame(after);
+                }
                 if (path != null && path.startsWith("/photo/")) {
                     return servePhoto(path.substring(7), request.getUrl().getQueryParameter("s"));
                 }
@@ -117,6 +124,23 @@ public class MainActivity extends Activity implements SensorEventListener {
             public String pose() {
                 return currentPose();
             }
+
+            /** Ventana web: abre una direccion en el navegador interno (pantalla virtual) */
+            @JavascriptInterface
+            public void webStart(String url) { if (url != null && url.startsWith("https://")) webHost.start(url); }
+
+            @JavascriptInterface
+            public void webStop() { webHost.stop(); }
+
+            /** action 0 apoyar, 1 mover, 2 soltar; x e y de 0 a 1 */
+            @JavascriptInterface
+            public void webTouch(int action, float x, float y) { webHost.touch(action, x, y); }
+
+            @JavascriptInterface
+            public void webCmd(String cmd) { webHost.command(cmd); }
+
+            @JavascriptInterface
+            public String webError() { return webHost.error(); }
 
             /** true si la app puede leer fotos (permiso completo o parcial) */
             @JavascriptInterface
@@ -374,6 +398,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onResume();
         if (rotSensor != null) sm.registerListener(this, rotSensor, SensorManager.SENSOR_DELAY_GAME);
         web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (webHost != null) webHost.stop();
     }
 
     @Override
