@@ -403,7 +403,7 @@ function setHud(text) {
 // ------------------------------------------------------------------ mano gris (como en Quest)
 let handCv = document.createElement('canvas');
 let handTex = null;
-const handMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
+const handMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 1, depthTest: false, depthWrite: false });
 const handMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), handMat);
 handMesh.visible = false; handMesh.renderOrder = 8;
 overlayScene.add(handMesh);
@@ -411,36 +411,38 @@ let handDrawn = false;
 const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20], [0, 5], [5, 9], [9, 13], [13, 17], [0, 17]];
 const PALM = [0, 1, 5, 9, 13, 17];
 function boneW(a, b, size) {
-  if (a <= 4 && b <= 4 && a !== 0) return size * 0.27;       // pulgar
-  if (a === 0 || b === 0 || (a % 4 === 1 && b % 4 === 1)) return size * 0.30; // palma
+  if (a <= 4 && b <= 4 && a !== 0) return size * 0.21;       // pulgar
+  if (a === 0 || b === 0 || (a % 4 === 1 && b % 4 === 1)) return size * 0.20; // palma
   const k = (a - 1) % 4;                                      // 0 base, 1, 2 punta
-  return size * (0.25 - 0.03 * k);
+  return size * (0.19 - 0.015 * k);
 }
+const shapeCv = document.createElement('canvas'), ringCv = document.createElement('canvas');
+function strokeShape(c, pts, size, extra) {
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size) + extra; c.beginPath(); c.moveTo(pts[a].x, pts[a].y); c.lineTo(pts[b].x, pts[b].y); c.stroke(); }
+  c.beginPath(); PALM.forEach((i, k) => (k ? c.lineTo(pts[i].x, pts[i].y) : c.moveTo(pts[i].x, pts[i].y))); c.closePath();
+  c.lineWidth = size * 0.16 + extra; c.stroke(); c.fill();
+}
+// Estilo Quest: se ve tu mano real, con un contorno claro alrededor y un velo gris suave por dentro
 function drawHand() {
   const cw = handCv.width, ch = handCv.height, c = handCv.getContext('2d');
   c.clearRect(0, 0, cw, ch);
   const pts = hand.S.map((q) => { const n = handToNdc(q.x, q.y); return { x: (n.x * 0.5 + 0.5) * cw, y: (0.5 - n.y * 0.5) * ch }; });
   const size = Math.max(8, Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y));
-  c.lineCap = 'round'; c.lineJoin = 'round';
-  const path = (arr) => { c.beginPath(); arr.forEach((i, k) => (k ? c.lineTo(pts[i].x, pts[i].y) : c.moveTo(pts[i].x, pts[i].y))); c.closePath(); };
-  // contorno oscuro
-  c.strokeStyle = 'rgba(50,54,62,1)'; c.fillStyle = 'rgba(50,54,62,1)';
-  for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size) + size * 0.07; c.beginPath(); c.moveTo(pts[a].x, pts[a].y); c.lineTo(pts[b].x, pts[b].y); c.stroke(); }
-  path(PALM); c.lineWidth = size * 0.37; c.stroke(); c.fill();
-  // cuerpo gris
-  c.strokeStyle = 'rgb(152,158,170)'; c.fillStyle = 'rgb(152,158,170)';
-  for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size); c.beginPath(); c.moveTo(pts[a].x, pts[a].y); c.lineTo(pts[b].x, pts[b].y); c.stroke(); }
-  path(PALM); c.lineWidth = size * 0.3; c.stroke(); c.fill();
-  // brillo suave arriba
-  c.strokeStyle = 'rgba(226,230,238,0.30)';
-  const off = size * 0.045;
-  for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size) * 0.38; c.beginPath(); c.moveTo(pts[a].x - off, pts[a].y - off); c.lineTo(pts[b].x - off, pts[b].y - off); c.stroke(); }
-  // articulaciones
-  for (let i = 1; i < 21; i++) {
-    const tip = i % 4 === 0;
-    const lit = hand.pinch && (i === 4 || i === 8);
-    c.fillStyle = lit ? 'rgba(255,255,255,0.95)' : 'rgba(214,219,228,0.5)';
-    c.beginPath(); c.arc(pts[i].x, pts[i].y, size * (tip ? 0.085 : 0.06), 0, TAU); c.fill();
+  const t = Math.max(2.5, size * 0.035);
+  if (shapeCv.width !== cw || shapeCv.height !== ch) { shapeCv.width = ringCv.width = cw; shapeCv.height = ringCv.height = ch; }
+  const sc = shapeCv.getContext('2d'), rc = ringCv.getContext('2d');
+  // forma llena
+  sc.clearRect(0, 0, cw, ch); sc.strokeStyle = sc.fillStyle = 'rgb(70,72,80)'; strokeShape(sc, pts, size, 0);
+  // anillo: forma ensanchada menos la forma
+  rc.globalCompositeOperation = 'source-over'; rc.clearRect(0, 0, cw, ch); rc.strokeStyle = rc.fillStyle = 'rgb(255,255,255)'; strokeShape(rc, pts, size, t * 2);
+  rc.globalCompositeOperation = 'destination-out'; rc.strokeStyle = rc.fillStyle = 'rgb(0,0,0)'; strokeShape(rc, pts, size, 0);
+  c.globalAlpha = 0.28; c.drawImage(shapeCv, 0, 0);
+  c.globalAlpha = 0.95; c.drawImage(ringCv, 0, 0);
+  c.globalAlpha = 1;
+  if (hand.pinch) {   // al apretar, se iluminan las puntas del pulgar y el indice
+    c.fillStyle = 'rgba(255,255,255,0.9)';
+    for (const i of [4, 8]) { c.beginPath(); c.arc(pts[i].x, pts[i].y, size * 0.06, 0, TAU); c.fill(); }
   }
   handTex.needsUpdate = true;
   handMesh.visible = true; handDrawn = true;
