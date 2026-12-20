@@ -2,7 +2,17 @@ package com.nacho.visionhome;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ContentUris;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import android.util.Size;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -21,6 +31,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
@@ -69,7 +80,11 @@ public class MainActivity extends Activity implements SensorEventListener {
                 if (request.getUrl() == null || !HOST.equals(request.getUrl().getHost())) {
                     return super.shouldInterceptRequest(view, request);
                 }
-                return serveAsset(request.getUrl().getPath());
+                String path = request.getUrl().getPath();
+                if (path != null && path.startsWith("/photo/")) {
+                    return servePhoto(path.substring(7), request.getUrl().getQueryParameter("s"));
+                }
+                return serveAsset(path);
             }
         });
 
@@ -102,11 +117,31 @@ public class MainActivity extends Activity implements SensorEventListener {
             public String pose() {
                 return currentPose();
             }
+
+            /** true si la app puede leer fotos (permiso completo o parcial) */
+            @JavascriptInterface
+            public boolean photoAccess() {
+                return hasPhotoAccess();
+            }
+
+            @JavascriptInterface
+            public int photoCount() {
+                return queryPhotoCount();
+            }
+
+            /** ids de fotos (las mas nuevas primero), separados por coma */
+            @JavascriptInterface
+            public String photoIds(int offset, int n) {
+                return queryPhotoIds(offset, n);
+            }
         }, "VH");
 
-        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.CAMERA}, 77);
+        java.util.ArrayList<String> need = new java.util.ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.CAMERA);
+        for (String p : mediaPerms()) {
+            if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) need.add(p);
         }
+        if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 77);
 
         web.loadUrl("https://" + HOST + "/index.html");
     }
@@ -114,13 +149,16 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
-        if (code == 77 && pendingCam != null) {
-            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) {
-                pendingCam.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
-            } else {
-                pendingCam.deny();
+        if (code == 77) {
+            if (pendingCam != null) {
+                boolean camOk = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+                if (camOk) pendingCam.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                else pendingCam.deny();
+                pendingCam = null;
             }
-            pendingCam = null;
+            web.post(new Runnable() {
+                @Override public void run() { web.evaluateJavascript("window.__photosChanged && window.__photosChanged()", null); }
+            });
         }
     }
 
@@ -148,6 +186,124 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (p.endsWith(".png")) return "image/png";
         if (p.endsWith(".json")) return "application/json";
         return "application/octet-stream";
+    }
+
+    // ---- fotos de la galeria ----
+
+    private String[] mediaPerms() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            return new String[]{"android.permission.READ_MEDIA_IMAGES", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"};
+        } else if (Build.VERSION.SDK_INT >= 33) {
+            return new String[]{"android.permission.READ_MEDIA_IMAGES"};
+        }
+        return new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+    }
+
+    private boolean hasPhotoAccess() {
+        for (String p : mediaPerms()) {
+            if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true;
+        }
+        return false;
+    }
+
+    private Cursor openPhotoCursor(int offset, int limit) {
+        Uri uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        android.os.Bundle q = new android.os.Bundle();
+        q.putStringArray(android.content.ContentResolver.QUERY_ARG_SORT_COLUMNS, new String[]{MediaStore.Images.Media.DATE_ADDED});
+        q.putInt(android.content.ContentResolver.QUERY_ARG_SORT_DIRECTION, android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING);
+        if (limit > 0) {
+            q.putInt(android.content.ContentResolver.QUERY_ARG_LIMIT, limit);
+            q.putInt(android.content.ContentResolver.QUERY_ARG_OFFSET, offset);
+        }
+        return getContentResolver().query(uri, new String[]{MediaStore.Images.Media._ID}, q, null);
+    }
+
+    private int queryPhotoCount() {
+        if (!hasPhotoAccess()) return 0;
+        Cursor c = null;
+        try {
+            c = openPhotoCursor(0, 0);
+            return c == null ? 0 : c.getCount();
+        } catch (Throwable t) {
+            return 0;
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
+    private String queryPhotoIds(int offset, int n) {
+        StringBuilder sb = new StringBuilder();
+        if (!hasPhotoAccess()) return "";
+        Cursor c = null;
+        try {
+            c = openPhotoCursor(offset, n);
+            if (c != null) {
+                while (c.moveToNext()) {
+                    if (sb.length() > 0) sb.append(',');
+                    sb.append(c.getLong(0));
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (c != null) c.close();
+        }
+        return sb.toString();
+    }
+
+    private WebResourceResponse servePhoto(String idStr, String sizeStr) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Cache-Control", "max-age=600");
+        try {
+            long id = Long.parseLong(idStr);
+            int size = 256;
+            try { size = Math.max(64, Math.min(1600, Integer.parseInt(sizeStr))); } catch (Throwable ignored) { }
+            Uri uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id);
+            Bitmap bm;
+            if (Build.VERSION.SDK_INT >= 29) {
+                bm = getContentResolver().loadThumbnail(uri, new Size(size, size), null);
+            } else {
+                bm = decodeOld(uri, size);
+            }
+            if (bm == null) throw new IOException("sin imagen");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            bm.compress(Bitmap.CompressFormat.JPEG, size > 600 ? 88 : 82, out);
+            return new WebResourceResponse("image/jpeg", null, 200, "OK", headers, new ByteArrayInputStream(out.toByteArray()));
+        } catch (Throwable t) {
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, new ByteArrayInputStream(new byte[0]));
+        }
+    }
+
+    /** Android 8 a 9: se reduce la foto al decodificarla y se corrige la rotacion. */
+    private Bitmap decodeOld(Uri uri, int size) throws IOException {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        InputStream in = getContentResolver().openInputStream(uri);
+        BitmapFactory.decodeStream(in, null, o);
+        if (in != null) in.close();
+        int sample = 1;
+        while (o.outWidth / (sample * 2) >= size && o.outHeight / (sample * 2) >= size) sample *= 2;
+        o = new BitmapFactory.Options();
+        o.inSampleSize = sample;
+        in = getContentResolver().openInputStream(uri);
+        Bitmap bm = BitmapFactory.decodeStream(in, null, o);
+        if (in != null) in.close();
+        if (bm == null) return null;
+        int rotate = 0;
+        in = getContentResolver().openInputStream(uri);
+        try {
+            int ori = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1);
+            if (ori == ExifInterface.ORIENTATION_ROTATE_90) rotate = 90;
+            else if (ori == ExifInterface.ORIENTATION_ROTATE_180) rotate = 180;
+            else if (ori == ExifInterface.ORIENTATION_ROTATE_270) rotate = 270;
+        } finally {
+            if (in != null) in.close();
+        }
+        if (rotate != 0) {
+            Matrix m = new Matrix();
+            m.postRotate(rotate);
+            bm = Bitmap.createBitmap(bm, 0, 0, bm.getWidth(), bm.getHeight(), m, true);
+        }
+        return bm;
     }
 
     // ---- orientacion de la cabeza ----
