@@ -1,6 +1,7 @@
 import * as THREE from './lib/three.module.min.js';
 import { createDraw, BRUSHES, PER_PAGE, hsv } from './draw.js';
 import { createPizza } from './pizza.js';
+import { createDisarm } from './disarm.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -136,6 +137,11 @@ const G = {
     c.fillStyle = 'rgba(255,255,255,0.6)'; rr(c, -20, -78, 40, 24, 8); c.fill();
     c.fillStyle = WHITE; c.beginPath(); c.moveTo(-20, 38); c.lineTo(20, 38); c.lineTo(0, 78); c.closePath(); c.fill(); c.restore();
     c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(44, 190); c.bezierCurveTo(70, 150, 96, 220, 124, 186); c.stroke();
+  },
+  desarme(c) {
+    c.fillStyle = WHITE; rr(c, 40, 118, 70, 44, 10); c.fill(); rr(c, 150, 118, 70, 44, 10); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.65)'; rr(c, 92, 54, 72, 40, 8); c.fill(); rr(c, 92, 186, 72, 40, 8); c.fill();
+    c.fillStyle = '#2a63d8'; c.beginPath(); c.arc(75, 140, 9, 0, TAU); c.fill(); c.beginPath(); c.arc(185, 140, 9, 0, TAU); c.fill();
   },
   pizza(c) {
     c.fillStyle = WHITE; c.beginPath(); c.moveTo(128, 206); c.lineTo(62, 76); c.arc(128, 76, 66, Math.PI, Math.PI * 2, false); c.closePath(); c.fill();
@@ -353,7 +359,7 @@ function addButton(o) {
 
 const appButtons = [], pageDots = [];
 const APP_WIN = {
-  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Dibujo: () => wins.dibujo, 'Pizzería': () => wins.pizza,
+  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Dibujo: () => wins.dibujo, 'Pizzería': () => wins.pizza, Desarme: () => wins.desarme,
   YouTube: () => webApp('YouTube', 'https://m.youtube.com'), TikTok: () => webApp('TikTok', 'https://www.tiktok.com'),
   Netflix: () => webApp('Netflix', 'https://www.netflix.com'), Google: () => webApp('Google', 'https://www.google.com'),
 };
@@ -362,7 +368,7 @@ const APPS = [
   ['YouTube', '#ff5a5a', '#c4121a', G.youtube], ['TikTok', '#2a2a30', '#050507', G.tiktok],
   ['Netflix', '#3a3a40', '#0c0c0e', G.netflix], ['Reloj', '#34343a', '#0c0c0e', G.reloj],
   ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google],
-  ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo], ['Pizzería', '#ffcf5a', '#e2461f', G.pizza],
+  ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo], ['Pizzería', '#ffcf5a', '#e2461f', G.pizza], ['Desarme', '#7fe3f5', '#2a63d8', G.desarme],
 ];
 const ROWS = [
   { y: 0.7, thetas: [-24, -8, 8, 24] },
@@ -975,7 +981,7 @@ function scenePlanes() {   // planos de ARCore pasados al mundo de la escena
   return out;
 }
 const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, planes: scenePlanes, onPhase: (p) => { if (NATIVE && ar.on) nativeCall('arPlanes', p !== 'juego'); ar.wantPlanes = p !== 'juego'; if (p === 'juego') ar.planes = []; } };
-const drawApp = createDraw(appEnv), pizzaApp = createPizza(appEnv);
+const drawApp = createDraw(appEnv), pizzaApp = createPizza(appEnv), disarmApp = createDisarm(appEnv);
 let curMod = null;
 function modBump() { if (curMod) curMod.bump(); }
 const arLine = () => (ar.on ? (ar.calibrated ? '6DoF activo' : '6DoF: ' + (ar.status || '...')) : '6DoF apagado');
@@ -1133,6 +1139,53 @@ createWindow({
     if (id === 'music') pizzaApp.toggleMusic();
     else if (id === 'again') pizzaApp.replace();
     else if (id === 'sixdof') { if (ar.on) { ar.wanted = false; arEnd(true); flash('6DoF apagado', 2500); } else { ar.wanted = true; arBegin(); } }
+    w.dirty = true;
+  },
+});
+
+// ---- Desarme (VR box y celular en vista explosionada, con 6DoF para caminar alrededor)
+const DSX = { x0: 70, x1: 730, y: 318 };
+createWindow({
+  id: 'desarme', cw: 800, ch: 1060, worldW: 0.95, y: 0, theta: -27, lastV: -1, dragIds: ['ex'],
+  onOpen(w) {
+    curMod = disarmApp; ar.wantPlanes = false; disarmApp.enter(); w.lastV = -1; w.dirty = true;
+    qSaved = cfg.q; if (cfg.q > 0.65) { cfg.q = 0.65; resize(); }
+    flash('Dos manos en OK: separalas para desarmar. Pellizcá una pieza para ver qué es', 5500);
+    if (ar.wanted) arBegin();
+  },
+  onClose() { disarmApp.exit(); curMod = null; arEnd(true); if (qSaved && cfg.q !== qSaved) { cfg.q = qSaved; resize(); } },
+  tick(w) { if (w.lastV !== disarmApp.S.version) { w.lastV = disarmApp.S.version; return true; } return false; },
+  draw(w) {
+    const c = w.ctx, S = disarmApp.S, off = 'rgba(255,255,255,0.2)';
+    c.fillStyle = '#fff'; c.font = '700 46px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Desarme', 50, 56);
+    c.font = '500 26px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.65)'; c.fillText('VR box y celular, pieza por pieza', 50, 100);
+    btn(w, 'toggle', 50, 130, 700, 96, S.target > 0.5 ? 'rgba(255,140,60,0.9)' : 'rgba(60,150,255,0.9)', '#fff', S.target > 0.5 ? 'Armar' : 'Desarmar', 44, { weight: 700 });
+    c.font = '600 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.75)'; c.textAlign = 'left'; c.fillText('Separación', 50, 262);
+    const L = DSX.x1 - DSX.x0, hx = DSX.x0 + S.e * L;
+    c.fillStyle = 'rgba(255,255,255,0.25)'; rr(c, DSX.x0, DSX.y - 8, L, 16, 8); c.fill();
+    c.fillStyle = '#5ab0ff'; rr(c, DSX.x0, DSX.y - 8, Math.max(16, hx - DSX.x0), 16, 8); c.fill();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(hx, DSX.y, 22, 0, TAU); c.fill(); c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,0.35)'; c.stroke();
+    w.regions.push({ id: 'ex', x: DSX.x0 - 24, y: DSX.y - 50, w: L + 48, h: 100 });
+    if (w.hover === 'ex') { rr(c, DSX.x0 - 24, DSX.y - 50, L + 48, 100, 30); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.5)'; c.stroke(); }
+    btn(w, 'auto', 50, 380, 340, 76, S.auto ? 'rgba(80,200,120,0.85)' : off, '#fff', S.auto ? 'Girar solo: sí' : 'Girar solo: no', 30, { weight: 600 });
+    btn(w, 'view', 410, 380, 340, 76, off, '#fff', 'Ver: ' + disarmApp.viewName(), 30, { weight: 600 });
+    const inf = disarmApp.info();
+    rr(c, 40, 490, 720, 380, 26); c.fillStyle = 'rgba(255,255,255,0.08)'; c.fill();
+    c.textAlign = 'left';
+    if (inf) {
+      c.fillStyle = inf.grp === 'Celular' ? '#ffd36a' : '#6ee0f0'; c.font = '600 24px ' + FONT; c.fillText(inf.grp.toUpperCase(), 70, 530);
+      c.fillStyle = '#fff'; c.font = '700 40px ' + FONT; c.fillText(inf.name, 70, 580);
+      c.font = '500 30px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.92)'; wrapText(c, inf.desc, 70, 640, 650, 42);
+    } else {
+      c.fillStyle = 'rgba(255,255,255,0.8)'; c.font = '500 32px ' + FONT; wrapText(c, 'Pellizcá una pieza (rápido) para ver qué es y para qué sirve.', 70, 560, 650, 44);
+    }
+    c.font = '500 25px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.6)';
+    wrapText(c, 'Pellizcá y arrastrá para girar. Dos manos en OK: separalas para desarmar y juntalas para armar. Caminá alrededor para verlo desde todos lados.', 50, 915, 700, 34);
+    c.fillStyle = 'rgba(255,255,255,0.45)'; c.font = '500 22px ' + FONT; c.fillText(arLine(), 50, 1030);
+  },
+  onDrag(w, id, p) { if (id === 'ex') disarmApp.setE((p.x - DSX.x0) / (DSX.x1 - DSX.x0)); w.dirty = true; },
+  onRegion(id, w) {
+    if (id === 'toggle') disarmApp.toggle(); else if (id === 'auto') disarmApp.toggleAuto(); else if (id === 'view') disarmApp.cycleView();
     w.dirty = true;
   },
 });
@@ -1680,7 +1733,7 @@ addEventListener('resize', resize);
 resize();
 startCamera();
 frame();
-window.__app = { drawApp, pizzaApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { drawApp, pizzaApp, disarmApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
