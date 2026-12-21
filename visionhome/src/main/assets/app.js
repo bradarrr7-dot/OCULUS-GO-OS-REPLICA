@@ -20,7 +20,9 @@ const store = {
 let qAuto = 1, qT = 0;   // escala automatica de la imagen: baja sola si los cuadros por segundo caen
 const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q4', 1.0) };
 let handMode = store.get('hm', 2);
-let soundOn = store.get('snd', 1) !== 0;   // 1 = una mano, 2 = dos manos (se elige en el menu de inicio)
+let soundOn = store.get('snd', 1) !== 0;
+let tsc = store.get('tsc', 1), pinchK = store.get('pk', 1), handA = store.get('ha', 0.05);
+let palmFlip = store.get('rev', 0) === 1;   // por si el telefono marca mano derecha/izquierda al reves   // 1 = una mano, 2 = dos manos (se elige en el menu de inicio)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ mensajes en pantalla
@@ -574,7 +576,7 @@ function updateWindows(dt, now) {
     if (!w.open && w.anim < 0.02) { w.anim = 0; w.mesh.visible = false; continue; }
     w.mat.opacity = w.anim;
     if (w.content) w.content.material.opacity = w.anim;
-    w.us = w.us || 1; w.mesh.scale.setScalar((0.88 + 0.12 * w.anim) * w.us);
+    w.us = w.us || 1; w.mesh.scale.setScalar((0.88 + 0.12 * w.anim) * w.us * tsc);
     if (w.open) {
       // inercia del desplazamiento
       if (w.autoDir && w.autoT > 0.3) { w.scrollV = 0; scrollWin(w, w.autoDir * 750 * dt); }
@@ -1223,23 +1225,28 @@ createWindow({
 createWindow({
   id: 'ajustes', cw: 1500, ch: 920, worldW: 2.4, y: 0.03, tab: 1, _s: -1,
   onOpen(w) { w.tab = 1; w.dirty = true; },
-  tick(w, now) { if (w.tab === 3) { const k = Math.floor(now / 1000); if (k !== w._s) { w._s = k; return true; } } return false; },
+  tick(w, now) { if (w.tab === 4) { const k = Math.floor(now / 1000); if (k !== w._s) { w._s = k; return true; } } return false; },
   draw(w) {
-    const c = w.ctx, tabs = ['Manos', 'Pantalla', 'Menú', 'Acerca de'], x0 = 520;
+    const c = w.ctx, tabs = ['Manos', 'Pantalla', 'Texto', 'Menú', 'Acerca de'], x0 = 520;
     c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.font = '700 54px ' + FONT; c.fillText('Ajustes', 64, 72);
-    rr(c, 40, 130, 420, 560, 40); c.fillStyle = 'rgba(255,255,255,0.07)'; c.fill();
-    tabs.forEach((t, i) => btn(w, 't' + i, 58, 150 + i * 120, 384, 100, w.tab === i ? 'rgba(10,132,255,0.62)' : 'rgba(255,255,255,0.0)', '#fff', t, 38, { align: 'left', pad: 36, rad: 32, weight: w.tab === i ? 700 : 500 }));
+    rr(c, 40, 130, 420, 700, 40); c.fillStyle = 'rgba(255,255,255,0.07)'; c.fill();
+    tabs.forEach((t, i) => btn(w, 't' + i, 58, 148 + i * 132, 384, 108, w.tab === i ? 'rgba(10,132,255,0.62)' : 'rgba(255,255,255,0.0)', '#fff', t, 38, { align: 'left', pad: 36, rad: 32, weight: w.tab === i ? 700 : 500 }));
     const sel = (on) => (on ? 'rgba(10,132,255,0.65)' : 'rgba(255,255,255,0.16)');
     const lab = (t, y) => { c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = 'rgba(255,255,255,0.8)'; c.font = '600 34px ' + FONT; c.fillText(t, x0, y); };
+    const row = (id, y, opts, cur, fs) => opts.forEach((q, i) => { const bw = Math.floor((920 - (opts.length - 1) * 16) / opts.length); btn(w, id + q[0], x0 + i * (bw + 16), y, bw, 100, sel(Math.abs(cur - q[0]) < 0.001), '#fff', q[1], fs || 32, { weight: 600, rad: 30 }); });
+    const small = (t, y, maxW) => { c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.75)'; c.font = '500 28px ' + FONT; wrapText(c, t, x0, y, maxW || 900, 38); };
     if (w.tab === 0) {
-      lab('Cómo usar las manos', 140);
-      btn(w, 'm1', x0, 190, 440, 120, sel(handMode === 1), '#fff', '1 mano', 42, { weight: 700, rad: 34 });
-      btn(w, 'm2', x0 + 470, 190, 440, 120, sel(handMode === 2), '#fff', '2 manos', 42, { weight: 700, rad: 34 });
-      c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.75)'; c.font = '500 30px ' + FONT;
-      wrapText(c, '1 mano: para hacer zoom cerrá el puño y acercalo o alejalo de la cámara. 2 manos: hacé el gesto OK con las dos y separalas.', x0, 380, 900, 42);
+      lab('Cómo usar las manos', 120);
+      btn(w, 'm1', x0, 160, 450, 100, sel(handMode === 1), '#fff', '1 mano', 40, { weight: 700, rad: 30 });
+      btn(w, 'm2', x0 + 470, 160, 450, 100, sel(handMode === 2), '#fff', '2 manos', 40, { weight: 700, rad: 30 });
+      lab('Zona de click (qué tanto juntar los dedos)', 330);
+      row('p', 370, [[1, 'Normal'], [1.35, 'Amplia'], [1.7, 'Muy amplia']], pinchK);
+      lab('Transparencia de la detección', 540);
+      row('h', 580, [[0.05, 'Casi invisible'], [0.25, 'Suave'], [0.55, 'Media'], [1, 'Visible']], handA, 28);
+      small('Con "Visible" ves cómo detecta la mano, con puntos y huesos.', 700);
     } else if (w.tab === 1) {
       lab('Calidad de imagen', 140);
-      [[0.7, 'Baja 70%'], [0.85, 'Media 85%'], [1, 'Alta 100%']].forEach((q, i) => btn(w, 'q' + q[0], x0 + i * 310, 190, 290, 100, sel(Math.abs(cfg.q - q[0]) < 0.01), '#fff', q[1], 34, { weight: 600, rad: 30 }));
+      row('q', 190, [[0.7, 'Baja 70%'], [0.85, 'Media 85%'], [1, 'Alta 100%']], cfg.q, 34);
       lab('Lente (curvatura)', 360);
       btn(w, 'lm', x0, 410, 120, 100, 'rgba(255,255,255,0.16)', '#fff', '-', 56, { weight: 700, rad: 30 }); btn(w, 'lp', x0 + 450, 410, 120, 100, 'rgba(255,255,255,0.16)', '#fff', '+', 56, { weight: 700, rad: 30 });
       c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = '700 48px ' + FONT; c.fillText(cfg.k1.toFixed(2), x0 + 285, 462);
@@ -1247,25 +1254,33 @@ createWindow({
       btn(w, 'sm', x0, 640, 120, 100, 'rgba(255,255,255,0.16)', '#fff', '-', 56, { weight: 700, rad: 30 }); btn(w, 'sp', x0 + 450, 640, 120, 100, 'rgba(255,255,255,0.16)', '#fff', '+', 56, { weight: 700, rad: 30 });
       c.textAlign = 'center'; c.fillStyle = '#fff'; c.font = '700 48px ' + FONT; c.fillText((-cfg.sep * 100).toFixed(0), x0 + 285, 692);
     } else if (w.tab === 2) {
+      lab('Tamaño del texto', 140);
+      row('z', 190, [[0.85, 'Chico'], [1, 'Normal'], [1.25, 'Grande'], [1.5, 'Muy grande']], tsc, 30);
+      small('Agranda las ventanas y los nombres del menú. Así se ve el texto con el tamaño elegido.', 340);
+    } else if (w.tab === 3) {
       lab('Menú', 140);
-      btn(w, 'center', x0, 190, 700, 110, 'rgba(255,255,255,0.16)', '#fff', 'Centrar el menú donde miro', 38, { weight: 600, rad: 32 });
-      btn(w, 'snd', x0, 620, 700, 110, soundOn ? 'rgba(10,132,255,0.62)' : 'rgba(255,255,255,0.16)', '#fff', 'Sonido de los juegos: ' + (soundOn ? 'sí' : 'no'), 38, { weight: 600, rad: 32 });
-      c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.75)'; c.font = '500 30px ' + FONT;
-      wrapText(c, 'Para cambiar de página del menú, pellizcá en un lugar vacío y deslizá la mano hacia los costados. Mantener el pellizco 3 segundos en un lugar vacío también centra el menú.', x0, 380, 900, 42);
+      btn(w, 'center', x0, 190, 700, 100, 'rgba(255,255,255,0.16)', '#fff', 'Centrar el menú donde miro', 36, { weight: 600, rad: 30 });
+      lab('Centrar con la mano (medio segundo)', 350);
+      btn(w, 'rev', x0, 390, 900, 100, 'rgba(255,255,255,0.16)', '#fff', palmFlip ? 'Pellizco con el dorso hacia la cámara' : 'Pellizco con la palma hacia la cámara', 34, { weight: 600, rad: 30 });
+      btn(w, 'snd', x0, 530, 700, 100, soundOn ? 'rgba(10,132,255,0.62)' : 'rgba(255,255,255,0.16)', '#fff', 'Sonido de los juegos: ' + (soundOn ? 'sí' : 'no'), 36, { weight: 600, rad: 30 });
+      small('Para cambiar de página del menú, pellizcá en un lugar vacío y deslizá la mano hacia los costados.', 700);
     } else {
       lab('Spatial Home', 140);
-      c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.75)'; c.font = '500 30px ' + FONT;
-      wrapText(c, 'Apps y juegos para VR box con la cámara de fondo y control con las manos. Los juegos son de 3 grados de libertad: giran con tu cabeza, no con tus pasos.', x0, 200, 900, 42);
-      c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText('Imagen: ' + renderFps + ' fps   Manos: ' + handFps + ' por segundo', x0, 420);
+      small('Apps y juegos para VR box con la cámara de fondo y control con las manos. Los juegos son de 3 grados de libertad: giran con tu cabeza, no con tus pasos.', 200);
+      c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText('Imagen: ' + renderFps + ' fps   Manos: ' + handFps + ' por segundo', x0, 420);
     }
   },
   onRegion(id, w) {
     if (id.charAt(0) === 't') { w.tab = +id.slice(1); return; }
     if (id === 'm1' || id === 'm2') { handMode = id === 'm1' ? 1 : 2; store.set('hm', handMode); flash(handMode === 1 ? 'Modo: 1 mano' : 'Modo: 2 manos'); return; }
     if (id.charAt(0) === 'q') { cfg.q = parseFloat(id.slice(1)); store.set('q4', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); return; }
+    if (id.charAt(0) === 'p') { pinchK = parseFloat(id.slice(1)); store.set('pk', pinchK); flash('Zona de click ajustada'); return; }
+    if (id.charAt(0) === 'h') { handA = parseFloat(id.slice(1)); store.set('ha', handA); handMat.opacity = handA; return; }
+    if (id.charAt(0) === 'z') { tsc = parseFloat(id.slice(1)); store.set('tsc', tsc); return; }
     if (id === 'lp' || id === 'lm') { cfg.k1 = clamp(cfg.k1 + (id === 'lp' ? 0.03 : -0.03), 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); return; }
     if (id === 'sp' || id === 'sm') { cfg.sep = clamp(cfg.sep + (id === 'sp' ? -0.01 : 0.01), -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); return; }
     if (id === 'center') { recenter(); flash('Menú centrado'); return; }
+    if (id === 'rev') { palmFlip = !palmFlip; store.set('rev', palmFlip ? 1 : 0); return; }
     if (id === 'snd') { soundOn = !soundOn; store.set('snd', soundOn ? 1 : 0); }
   },
 });
@@ -1385,7 +1400,7 @@ function setHud(text) {
 // ------------------------------------------------------------------ mano gris (como en Quest)
 let handCv = document.createElement('canvas');
 let handTex = null;
-const handMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.05, depthTest: false, depthWrite: false });
+const handMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: handA, depthTest: false, depthWrite: false });
 const handMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), handMat);
 handMesh.visible = false; handMesh.renderOrder = 8;
 overlayScene.add(handMesh);
@@ -1482,21 +1497,25 @@ let handsErr = '';
 function onHands(res) {
   let list = (res && res.multiHandLandmarks) || [];
   if (!list.length) return;
-  if (list.length > 2) list = list.slice(0, 2);
-  if (list.length === 2 && list[0][0].x > list[1][0].x) list = [list[1], list[0]];   // orden estable: izquierda a derecha de la imagen
+  let labs = ((res && res.multiHandedness) || []).map((h) => h && h.label);
+  if (list.length > 2) { list = list.slice(0, 2); labs = labs.slice(0, 2); }
+  if (list.length === 2 && list[0][0].x > list[1][0].x) { list = [list[1], list[0]]; labs = [labs[1], labs[0]]; }   // orden estable: izquierda a derecha de la imagen
   const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z - b.z) * 0.5);
   const ext = (L, tip, pip) => d(L[tip], L[0]) > d(L[pip], L[0]);
-  const an = list.map((L) => {
+  const an = list.map((L, i) => {
     const size = Math.max(1e-4, d(L[0], L[9]));
     const others = (ext(L, 12, 10) ? 1 : 0) + (ext(L, 16, 14) ? 1 : 0) + (ext(L, 20, 18) ? 1 : 0);
-    return { L, size, raw: d(L[4], L[8]) / size, others, ok: others >= 2, cx: (L[4].x + L[8].x) / 2, cy: (L[4].y + L[8].y) / 2 };
+    const cr = (L[5].x - L[0].x) * (L[17].y - L[0].y) - (L[5].y - L[0].y) * (L[17].x - L[0].x), lab = labs[i];
+    // palma hacia la camara (mano "al reves"): segun la mano marcada por MediaPipe y hacia donde gira la palma
+    const palm = lab ? (((lab === 'Left') === (cr < 0)) !== palmFlip) : false;
+    return { L, size, palm, raw: d(L[4], L[8]) / size, others, ok: others >= 2, cx: (L[4].x + L[8].x) / 2, cy: (L[4].y + L[8].y) / 2 };
   });
   // dos manos haciendo el gesto OK a la vez: modo "cambiar tamano" (se separan o se juntan las manos)
-  const lim = hand.duoOn ? 0.46 : 0.34;
+  const lim = (hand.duoOn ? 0.46 : 0.34) * pinchK;
   const duoNow = an.length === 2 && an.every((a) => a.raw < lim && a.ok);
   hand.duoN = duoNow ? Math.min(6, (hand.duoN || 0) + 1) : Math.max(0, (hand.duoN || 0) - 2);
   hand.duoOn = hand.duoN >= 3 && an.length === 2;
-  hand.lit = an.map((a) => a.raw < 0.34 && a.ok);
+  hand.lit = an.map((a) => a.raw < 0.34 * pinchK && a.ok);
   if (hand.duoOn) {
     const va = (typeof video !== 'undefined' && video.videoWidth) ? video.videoWidth / video.videoHeight : 4 / 3;
     hand.duoDist = Math.hypot((an[0].cx - an[1].cx) * va, an[0].cy - an[1].cy);
@@ -1511,6 +1530,9 @@ function onHands(res) {
   hand.ratio = hand.ever ? hand.ratio * 0.5 + raw * 0.5 : raw;
   hand.sz = (hand.sz && performance.now() - hand.t < 350) ? hand.sz * 0.6 + size * 0.4 : size;
   hand.ok = an[pi].ok;
+  const rc = an[pi].palm && raw < 0.34 * pinchK && an[pi].ok;   // pellizco con la palma hacia la camara: centrar el menu
+  hand.recenN = rc ? Math.min(8, (hand.recenN || 0) + 1) : Math.max(0, (hand.recenN || 0) - 2);
+  hand.recen = hand.recenN >= 3;
   // gesto de desplazar (rueda del raton): indice y medio juntos y estirados, anular y menique cerrados
   const two = ext(L, 8, 6) && ext(L, 12, 10) && !ext(L, 16, 14) && !ext(L, 20, 18) && d(L[8], L[12]) / size < 0.6;
   hand.twoN = two ? Math.min(6, (hand.twoN || 0) + 1) : Math.max(0, (hand.twoN || 0) - 2);
@@ -1526,9 +1548,9 @@ function onHands(res) {
   } else if (handMode === 1) hand.duoOn = false;
   hand.open = hand.openN >= 2 && !hand.duoOn; hand.fist = hand.fistN >= 2 && !hand.duoOn;
   hand.scroll = hand.twoN >= 3 && !hand.duoOn;
-  if (hand.scroll || hand.duoOn) hand.pinch = false;
-  else if (!hand.pinch && hand.ratio < 0.30 && hand.ok) hand.pinch = true;
-  else if (hand.pinch && (hand.ratio > 0.45 || others === 0)) hand.pinch = false;
+  if (hand.scroll || hand.duoOn || hand.recenN >= 2) hand.pinch = false;
+  else if (!hand.pinch && hand.ratio < 0.30 * pinchK && hand.ok) hand.pinch = true;
+  else if (hand.pinch && (hand.ratio > 0.45 * pinchK || others === 0)) hand.pinch = false;
   const px = hand.x, py = hand.y, dtm = performance.now() - hand.t;
   if (hand.duoOn && an.length === 2) { hand.x = (an[0].cx + an[1].cx) / 2; hand.y = (an[0].cy + an[1].cy) / 2; }
   else if (hand.scroll) { hand.x = (L[8].x + L[12].x) / 2; hand.y = (L[8].y + L[12].y) / 2; }
@@ -1541,11 +1563,11 @@ function onHands(res) {
   else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { S[i2].x += (a.L[i2].x - S[i2].x) * 0.6; S[i2].y += (a.L[i2].y - S[i2].y) * 0.6; } });
   hand.S = hand.SS[Math.min(pi, hand.SS.length - 1)];
   hand.n = an.length;
-  hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 && a.ok, gx: a.L[8].x, gy: a.L[8].y }));
+  hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 * pinchK && a.ok, gx: a.L[8].x, gy: a.L[8].y }));
   hand.dirty = true;
   hand.t = nowT; hand.ever = true; handCount++;
 }
-window.__feedHand = (L, L2) => onHands({ multiHandLandmarks: L2 ? [L, L2] : [L] }); // para pruebas
+window.__feedHand = (L, L2, lab) => onHands({ multiHandLandmarks: L2 ? [L, L2] : [L], multiHandedness: lab ? [{ label: lab }, { label: lab }] : undefined }); // para pruebas
 
 let handsStarted = false;
 async function startCamera() {
@@ -1727,14 +1749,11 @@ function updateInteraction(dt, now) {
     if (pressedWin) { pressedWin.press = null; pressedWin.dirty = true; }
     pressedBtn = null; pressedReg = null; pressedWin = null; holdT = 0; holdDone = false;
   }
-  // mantener el clic 3 segundos en un lugar vacio: trae el menu adonde estas mirando
-  if (pinching && !hovered && !hr && prevPinch && !curMod) {
-    if (Math.hypot(cur.x - holdX, cur.y - holdY) > 0.18) { holdX = cur.x; holdY = cur.y; holdT = 0; }
-    else if (!holdDone) {
-      holdT += dt;
-      if (holdT >= 3) { holdDone = true; recenter(); flash('Menú centrado'); }
-    }
-  } else if (pinching) { holdT = 0; }
+  // pellizco con la mano "al reves" (palma hacia la camara) durante medio segundo: trae el menu adonde estas mirando
+  if (cur.vis && hand.recen) {
+    holdT += dt;
+    if (holdT >= 0.5 && !holdDone) { holdDone = true; recenter(); flash('Menú centrado'); }
+  } else { holdT = 0; holdDone = false; }
   prevPinch = pinching;
   if (pinching && pressedWin && pressedWin === ww && ww.onDrag && pressedReg && ww.dragIds && ww.dragIds.includes(pressedReg)) { const xy = winXY(ww, cur.x, cur.y); if (xy) ww.onDrag(ww, pressedReg, xy); }
   modIn = curMod ? { pinch: pinching, x: cur.x, y: cur.y, vis: cur.vis, overUI: !!(hovered || hr), size: hand.sz || 0.2, duo, duoDist: hand.duoDist || 0,
@@ -1753,7 +1772,7 @@ function animateButtons(dt) {
   for (const d of pageDots) d.visible = menuOn && NPAGES > 1;
   pageDots.forEach((d, i) => { d.material.opacity = Math.abs(pageT - i) < 0.5 ? 0.95 : 0.4; });
   for (const b of buttons) {
-    let fade = 1;
+    let fade = 1; b.label.scale.setScalar(tsc);
     if (b.page != null) {
       const th = (b.slotTh + (b.page - pageT) * PAGE_SPAN) * Math.PI / 180;
       b.base.set(R * Math.sin(th), b.slotY, -R * Math.cos(th)); b.fwd.copy(b.base).negate().normalize(); b.mesh.rotation.y = -th;
@@ -1771,13 +1790,15 @@ function animateButtons(dt) {
   }
 }
 
+const bootT = performance.now();
 function updateHud(now) {
   let t = '';
-  if (holdT > 0.5 && !holdDone) t = 'Mantené para centrar el menú: ' + Math.ceil(3 - holdT);
+  if (holdT > 0.12 && !holdDone) t = 'Centrando el menú...';
   else if (now < status.until) t = status.text;
   else if (errorMsg) t = errorMsg;
   else if (handsErr) t = handsErr;
   else if (!camReady) t = 'Iniciando cámara...';
+  else if (NATIVE && now - (hand.ever ? hand.t : bootT) > 12000) t = 'Si la cámara está trabada, reiniciá la app';
   else if (!(NATIVE ? hand.ever && now - hand.t < 1500 : (mouse.active || (hand.ever && now - hand.t < 1500)))) t = 'Mostrá tu mano frente a la cámara';
   setHud(t);
 }
@@ -1837,7 +1858,7 @@ resize();
 startCamera();
 if (!Q.has('noinicio')) openApp(wins.inicio);
 frame();
-window.__app = { drawApp, disarmApp, gameApp, appButtons, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { drawApp, disarmApp, gameApp, appButtons, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get holdDone() { return holdDone; }, get palmFlip() { return palmFlip; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
