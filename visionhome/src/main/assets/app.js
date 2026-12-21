@@ -19,7 +19,8 @@ const store = {
 };
 let qAuto = 1, qT = 0;   // escala automatica de la imagen: baja sola si los cuadros por segundo caen
 const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q4', 1.0) };
-let handMode = store.get('hm', 2);   // 1 = una mano, 2 = dos manos (se elige en el menu de inicio)
+let handMode = store.get('hm', 2);
+let soundOn = store.get('snd', 1) !== 0;   // 1 = una mano, 2 = dos manos (se elige en el menu de inicio)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ mensajes en pantalla
@@ -957,7 +958,7 @@ function arEnd(restartCam) {
 // ---------------- Apps 3D: Dibujo y Desarme (motores en draw.js y disarm.js)
 const eyePos = new THREE.Vector3();   // posicion de tu cabeza (con ARCore se mueve cuando caminas; si no, queda en el origen)
 function mkRay(nx, ny) { ray.setFromCamera({ x: nx, y: ny }, centerCam); return new THREE.Ray(ray.ray.origin.clone(), ray.ray.direction.clone()); }
-const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, oneHand: () => handMode === 1 };
+const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, oneHand: () => handMode === 1, sound: () => soundOn };
 const drawApp = createDraw(appEnv), disarmApp = createDisarm(appEnv), gameApp = createGames(appEnv);
 let curMod = null;
 function modBump() { if (curMod) curMod.bump(); }
@@ -1248,6 +1249,7 @@ createWindow({
     } else if (w.tab === 2) {
       lab('Menú', 140);
       btn(w, 'center', x0, 190, 700, 110, 'rgba(255,255,255,0.16)', '#fff', 'Centrar el menú donde miro', 38, { weight: 600, rad: 32 });
+      btn(w, 'snd', x0, 620, 700, 110, soundOn ? 'rgba(10,132,255,0.62)' : 'rgba(255,255,255,0.16)', '#fff', 'Sonido de los juegos: ' + (soundOn ? 'sí' : 'no'), 38, { weight: 600, rad: 32 });
       c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.75)'; c.font = '500 30px ' + FONT;
       wrapText(c, 'Para cambiar de página del menú, pellizcá en un lugar vacío y deslizá la mano hacia los costados. Mantener el pellizco 3 segundos en un lugar vacío también centra el menú.', x0, 380, 900, 42);
     } else {
@@ -1263,7 +1265,8 @@ createWindow({
     if (id.charAt(0) === 'q') { cfg.q = parseFloat(id.slice(1)); store.set('q4', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); return; }
     if (id === 'lp' || id === 'lm') { cfg.k1 = clamp(cfg.k1 + (id === 'lp' ? 0.03 : -0.03), 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); return; }
     if (id === 'sp' || id === 'sm') { cfg.sep = clamp(cfg.sep + (id === 'sp' ? -0.01 : 0.01), -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); return; }
-    if (id === 'center') { recenter(); flash('Menú centrado'); }
+    if (id === 'center') { recenter(); flash('Menú centrado'); return; }
+    if (id === 'snd') { soundOn = !soundOn; store.set('snd', soundOn ? 1 : 0); }
   },
 });
 let modIn = null;

@@ -44,6 +44,7 @@ export function createGames(env) {
   const audio = () => { try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { ac = null; } return ac; };
   let nbuf = null;
   function tone(f, d, type, vol, delay, slide) {
+    if (env.sound && !env.sound()) return;
     const a = audio(); if (!a) return;
     try {
       const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
@@ -54,6 +55,7 @@ export function createGames(env) {
     } catch (e) { /* sin sonido */ }
   }
   function hat(delay, vol) {
+    if (env.sound && !env.sound()) return;
     const a = audio(); if (!a) return;
     try {
       if (!nbuf) { nbuf = a.createBuffer(1, 2205, a.sampleRate > 22050 ? 22050 : a.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
@@ -162,7 +164,7 @@ export function createGames(env) {
           const c = cubes[i]; c.position.z += speed * dt; c.rotation.x += dt; c.rotation.y += dt * 0.7;
           let done = false;
           if (c.position.z > -0.35) {
-            const h = near(c.position.x, c.position.y, 0.4);
+            const h = near(c.position.x, c.position.y, 0.46);
             if (h) { combo++; hits++; X.add(100 * (1 + Math.min(3, Math.floor(combo / 8)))); burst(c.position.x, c.position.y, c.position.z, c.userData.col, 10); tone(330 + c.userData.lane * 110, 0.12, 'square', 0.1); done = true; }
           }
           if (!done && c.position.z > 0.55) { combo = 0; miss++; done = true; tone(110, 0.2, 'sawtooth', 0.08, 0, -50); }
@@ -189,7 +191,7 @@ export function createGames(env) {
         t += dt; S.left = Math.max(0, DUR - t); sp -= dt; if (sp <= 0) { spawn(); sp = Math.max(0.28, 0.85 - t * 0.01); }
         for (let i = bl.length - 1; i >= 0; i--) {
           const b = bl[i]; b.m.position.y += b.v * dt; b.m.position.x = b.x0 + Math.sin(t * 1.5 + b.ph) * 0.08;
-          if (near(b.m.position.x, b.m.position.y, b.r * 1.25 + 0.04)) {
+          if (near(b.m.position.x, b.m.position.y, b.r * 1.25 + 0.09)) {
             const p = b.m.position;
             if (b.bomb) { X.add(-5); burst(p.x, p.y, p.z, 0xff7a1a, 14, 2.2); tone(90, 0.3, 'sawtooth', 0.2, 0, -50); }
             else { X.add(b.gold ? 5 : 1); pops++; burst(p.x, p.y, p.z, b.m.material.color.getHex(), 9); tone(b.gold ? 1000 : 500 + Math.random() * 300, 0.09, 'triangle', 0.12); }
@@ -222,7 +224,7 @@ export function createGames(env) {
           if (!o.state) continue;
           if (o.state === 1) { o.up = Math.min(1, o.up + dt * 6); o.life -= dt; o.mole.position.y = -0.2 + o.up * 0.27; o.mole.scale.y = 1;
             const p = o.h.position;
-            if (o.up > 0.5 && near(p.x, p.y + 0.06, 0.27)) { o.state = 2; o.life = 0.25; combo++; hitsN++; X.add(10 + Math.min(10, combo)); burst(p.x, p.y + 0.1, 0.1, 0xffd36a, 8); tone(260, 0.12, 'square', 0.12, 0, -120); }
+            if (o.up > 0.5 && near(p.x, p.y + 0.06, 0.32)) { o.state = 2; o.life = 0.25; combo++; hitsN++; X.add(10 + Math.min(10, combo)); burst(p.x, p.y + 0.1, 0.1, 0xffd36a, 8); tone(260, 0.12, 'square', 0.12, 0, -120); }
             else if (o.life <= 0) { o.state = 3; combo = 0; } }
           else if (o.state === 2) { o.life -= dt; o.mole.scale.y = Math.max(0.2, o.life / 0.25); o.mole.position.y = -0.1; if (o.life <= 0) { o.state = 0; o.up = 0; o.mole.visible = false; o.mole.scale.y = 1; } }
           else if (o.state === 3) { o.up -= dt * 6; o.mole.position.y = -0.2 + Math.max(0, o.up) * 0.27; if (o.up <= 0) { o.state = 0; o.up = 0; o.mole.visible = false; } }
@@ -328,7 +330,7 @@ export function createGames(env) {
         else {
           if (timer > 0) { timer -= dt; if (timer <= 0) big(''); }
           cool -= dt;
-          if (cool <= 0 && litT <= 0) for (let i = 0; i < 4; i++) { const p = pads[i].m.position; if (near(p.x, p.y, 0.3)) {
+          if (cool <= 0 && litT <= 0) for (let i = 0; i < 4; i++) { const p = pads[i].m.position; if (near(p.x, p.y, 0.36)) {
             flashPad(i, 0.3); cool = 0.45;
             if (seq[inp] === i) { inp++; if (inp >= seq.length) { X.add(1); seq.push(pick([0, 1, 2, 3])); ph = 'show'; si = 0; timer = 1.0; } } else { big('¡Fallaste!', '#ff6b6b'); tone(110, 0.5, 'sawtooth', 0.2, 0, -60); X.end('Llegaste a la ronda ' + seq.length); }
             break; } }
