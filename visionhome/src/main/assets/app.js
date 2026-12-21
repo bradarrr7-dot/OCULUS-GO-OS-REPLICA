@@ -1443,9 +1443,11 @@ function onHands(res) {
   if (hand.scroll || hand.duoOn) hand.pinch = false;
   else if (!hand.pinch && hand.ratio < 0.30 && hand.ok) hand.pinch = true;
   else if (hand.pinch && (hand.ratio > 0.45 || others === 0)) hand.pinch = false;
+  const px = hand.x, py = hand.y, dtm = performance.now() - hand.t;
   if (hand.duoOn) { hand.x = (an[0].cx + an[1].cx) / 2; hand.y = (an[0].cy + an[1].cy) / 2; }
   else if (hand.scroll) { hand.x = (L[8].x + L[12].x) / 2; hand.y = (L[8].y + L[12].y) / 2; }
   else { hand.x = an[pi].cx; hand.y = an[pi].cy; } // punto donde se juntan pulgar e indice
+  if (hand.ever && dtm > 0 && dtm < 300) { hand.vx = (hand.vx || 0) * 0.5 + ((hand.x - px) / dtm) * 0.5; hand.vy = (hand.vy || 0) * 0.5 + ((hand.y - py) / dtm) * 0.5; } else { hand.vx = hand.vy = 0; }
   const nowT = performance.now();
   // posturas suavizadas de cada mano (para dibujarlas)
   const fresh = !hand.SS || hand.SS.length !== an.length || nowT - hand.t > 350;
@@ -1492,7 +1494,7 @@ async function startHands() {
     let lastSend = 0, ema = 40;
     const loop = async () => {
       const now0 = performance.now(), idle = now0 - hand.t > 1500;
-      const gap = Math.max(idle ? 150 : 45, ema * 2.2) + (ar.on ? 20 : 0);
+      const gap = Math.max(idle ? 120 : 25, ema * 1.15) + (ar.on ? 10 : 0);
       const wait = gap - (now0 - lastSend);
       if (wait > 0) { setTimeout(loop, wait); return; }
       lastSend = now0;
@@ -1560,7 +1562,7 @@ function updateInteraction(dt, now) {
   if (!NATIVE && mouse.active) {
     ok = true; pinch = mouse.down; tx = mouse.x; ty = mouse.y; closeness = pinch ? 1 : 0;
   } else if (now - hand.t < 350) {
-    ok = true; pinch = hand.pinch; const n = handToNdc(hand.x, hand.y); tx = n.x; ty = n.y;
+    ok = true; pinch = hand.pinch; const ah = Math.min(90, now - hand.t), pr = pinch ? 0.5 : 1; const n = handToNdc(hand.x + (hand.vx || 0) * ah * pr, hand.y + (hand.vy || 0) * ah * pr); tx = n.x; ty = n.y;   // se adelanta un poco la posicion con la velocidad: se siente mas fluido aunque la deteccion sea lenta
     closeness = clamp((0.9 - hand.ratio) / 0.6, 0, 1);
     if (hand.ratio < 0.7 || pinch) base = 0.10;           // al cerrar los dedos el cursor casi no se mueve, asi no se corre al hacer clic
   }
