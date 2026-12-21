@@ -465,6 +465,7 @@ function drawChrome(w) {
   c.strokeStyle = '#fff'; c.lineWidth = 9; c.lineCap = 'round';
   const cx = cw / 2, cy = ch - 76;
   c.beginPath(); c.moveTo(cx - 19, cy - 19); c.lineTo(cx + 19, cy + 19); c.moveTo(cx + 19, cy - 19); c.lineTo(cx - 19, cy + 19); c.stroke();
+  if (!w.web) btn(w, 'close', cw - 250, 22, 210, 72, 'rgba(235,70,70,0.92)', '#fff', 'Salir  ✕', 34, { weight: 700 });   // boton grande arriba a la derecha
 }
 
 function btn(w, id, x, y, wd, ht, fill, fg, label, px, o) {
@@ -1131,9 +1132,9 @@ createWindow({
       c.fillStyle = '#fff'; c.fillText('Puntos ' + S.score + '    Entregadas ' + S.served, 60, 352);
     } else { c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Planos detectados: ' + S.planes, 60, 300); }
     c.font = '500 26px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText(arLine(), 60, 410);
-    btn(w, 'music', 940, 70, 380, 84, S.music ? 'rgba(80,200,120,0.85)' : off, '#fff', S.music ? 'Música: sí' : 'Música: no', 34, { weight: 600 });
-    btn(w, 'again', 940, 180, 380, 84, off, '#fff', 'Reubicar todo', 34, { weight: 600 });
-    btn(w, 'sixdof', 940, 290, 380, 84, ar.on ? (ar.calibrated ? 'rgba(80,200,120,0.85)' : 'rgba(255,190,70,0.85)') : off, '#fff', ar.on ? '6DoF: apagar' : '6DoF: encender', 34, { weight: 600 });
+    btn(w, 'music', 940, 110, 380, 84, S.music ? 'rgba(80,200,120,0.85)' : off, '#fff', S.music ? 'Música: sí' : 'Música: no', 34, { weight: 600 });
+    btn(w, 'again', 940, 214, 380, 84, off, '#fff', 'Reubicar todo', 34, { weight: 600 });
+    btn(w, 'sixdof', 940, 318, 380, 84, ar.on ? (ar.calibrated ? 'rgba(80,200,120,0.85)' : 'rgba(255,190,70,0.85)') : off, '#fff', ar.on ? '6DoF: apagar' : '6DoF: encender', 34, { weight: 600 });
   },
   onRegion(id, w) {
     if (id === 'music') pizzaApp.toggleMusic();
@@ -1485,52 +1486,52 @@ async function startCamera() {
 }
 
 let trackerName = 'legacy';
-// Seguimiento nuevo (MediaPipe Tasks con GPU): corre con cada cuadro de la camara. Solo existe en la APK "nuevo"; si falta o falla se usa el anterior.
-async function startTasksHands() {
-  try {
-    const base = new URL('lib/tasks-vision/', location.href).href;
-    const probe = await fetch(base + 'hand_landmarker.task');
-    if (!probe.ok) return false;
-    if (probe.body) probe.body.cancel();
-    const mod = await import(base + 'vision_bundle.mjs');
-    const files = { wasmLoaderPath: base + 'wasm/vision_wasm_internal.js', wasmBinaryPath: base + 'wasm/vision_wasm_internal.wasm' };
-    let lm = null, how = '', why = '';
-    for (const delegate of ['GPU', 'CPU']) {
-      try {
-        lm = await mod.HandLandmarker.createFromOptions(files, {
-          baseOptions: { modelAssetPath: base + 'hand_landmarker.task', delegate }, runningMode: 'VIDEO', numHands: 2,
-          minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5,
-        });
-        how = delegate; break;
-      } catch (e) { why = String(e && e.message || e).slice(0, 60); }
-    }
-    if (!lm) { handsErr = 'Tasks: ' + why; return false; }
-    trackerName = 'tasks ' + how;
-    let lastTs = 0, pend = 0, fails = 0;
-    const schedule = (delay) => {
-      const id = ++pend, go = () => { if (id !== pend) return; pend++; run(); };
-      if (delay === 0 && !ar.on && video.requestVideoFrameCallback) video.requestVideoFrameCallback(go);
-      setTimeout(go, delay === 0 ? 100 : delay);
-    };
-    const run = () => {
-      const idle = performance.now() - hand.t > 1500;
-      const src = ar.on ? arCv : video, ready = ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth);
-      if (ready) {
-        const ts = Math.max(lastTs + 1, performance.now()); lastTs = ts;
-        try {
-          const r = lm.detectForVideo(src, ts);
-          if (r && r.landmarks && r.landmarks.length) onHands({ multiHandLandmarks: r.landmarks });
-          fails = 0;
-        } catch (e) { handsErr = 'Tasks: ' + String(e && e.message || e).slice(0, 50); if (++fails > 20) { trackerName = 'tasks (error)'; return; } }
-      }
-      schedule(idle ? 80 : (ar.on ? 30 : 0));
-    };
-    run();
-    return true;
-  } catch (e) {
-    handsErr = 'Tasks: ' + String(e && e.message || e).slice(0, 60);
-    return false;
-  }
+// Seguimiento nuevo (MediaPipe Tasks, GPU) en un hilo aparte: la pagina solo manda cuadros chicos y recibe los puntos de la mano.
+// Si el hilo no arranca, se usa el seguimiento anterior.
+function startTasksHands() {
+  return new Promise((resolve) => {
+    let worker = null, done = false;
+    const finish = (ok) => { if (done) return; done = true; if (!ok && worker) { try { worker.terminate(); } catch (e) { /* nada */ } } resolve(ok); };
+    try {
+      const base = new URL('lib/tasks-vision/', location.href).href;
+      worker = new Worker(new URL('handworker.js', location.href).href);
+      setTimeout(() => finish(false), 25000);
+      let inflight = 0, sentAt = 0, running = false;
+      const start = () => {
+        running = true;
+        const feed = async () => {
+          const now = performance.now(), idle = now - hand.t > 1500;
+          if (inflight && now - sentAt > 1500) inflight = 0;     // por si el hilo se cuelga
+          const src = window.__feedImg || (ar.on ? arCv : video), ready = window.__feedImg || (ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth));
+          if (!inflight && ready && now - sentAt > (idle ? 90 : 0)) {
+            inflight = 1; sentAt = now;
+            try {
+              const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
+              const bmp = await createImageBitmap(src, { resizeWidth: 320, resizeHeight: Math.round(320 * sh / sw), resizeQuality: 'low' });
+              worker.postMessage({ type: 'frame', bmp, ts: performance.now() }, [bmp]);
+            } catch (e) { inflight = 0; }
+          }
+          next();
+        };
+        let pend = 0;
+        const next = () => {
+          const id = ++pend, go = () => { if (id !== pend) return; pend++; feed(); };
+          if (!ar.on && video.requestVideoFrameCallback) video.requestVideoFrameCallback(go);
+          setTimeout(go, ar.on ? 20 : 100);
+        };
+        feed();
+      };
+      worker.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'ready') { trackerName = 'tasks ' + m.how + ' hilo'; finish(true); if (!running) start(); }
+        else if (m.type === 'fail') { handsErr = 'Tasks: ' + m.why; finish(false); }
+        else if (m.type === 'res') { inflight = 0; if (m.lm.length) onHands({ multiHandLandmarks: m.lm }); }
+        else if (m.type === 'err') { inflight = 0; handsErr = 'Tasks: ' + m.why; }
+      };
+      worker.onerror = (e) => { handsErr = 'Tasks: ' + String(e && e.message || 'error').slice(0, 60); finish(false); };
+      worker.postMessage({ type: 'init', base });
+    } catch (e) { handsErr = 'Tasks: ' + String(e && e.message || e).slice(0, 60); finish(false); }
+  });
 }
 
 async function startHands() {

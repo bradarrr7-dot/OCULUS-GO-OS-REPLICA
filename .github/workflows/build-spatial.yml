@@ -22,16 +22,15 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Compilar
-        run: gradle :visionhome:assembleLegacyDebug :visionhome:assembleNuevoDebug --no-daemon
+        run: gradle :visionhome:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: spatial-home-apk
-          path: visionhome/build/outputs/apk/*/debug/*.apk
+          path: visionhome/build/outputs/apk/debug/visionhome-debug.apk
       - name: Publicar en Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp visionhome/build/outputs/apk/legacy/debug/visionhome-legacy-debug.apk Spatial-Home.apk
-          cp visionhome/build/outputs/apk/nuevo/debug/visionhome-nuevo-debug.apk Spatial-Home-Tasks.apk
+          cp visionhome/build/outputs/apk/debug/visionhome-debug.apk Spatial-Home.apk
           gh release delete spatial-home-latest --yes --cleanup-tag || true
-          gh release create spatial-home-latest Spatial-Home.apk Spatial-Home-Tasks.apk --title "Spatial Home APK" --notes "Ultima compilacion"
+          gh release create spatial-home-latest Spatial-Home.apk --title "Spatial Home APK" --notes "Ultima compilacion"
