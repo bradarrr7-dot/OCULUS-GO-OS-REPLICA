@@ -17,7 +17,8 @@ const store = {
   set(k, v) { try { localStorage.setItem('sh_' + k, String(v)); } catch (e) { /* sin almacenamiento */ } },
 };
 let qAuto = 1, qT = 0;   // escala automatica de la imagen: baja sola si los cuadros por segundo caen
-const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q3', 0.85) };
+const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q4', 1.0) };
+let handMode = store.get('hm', 2);   // 1 = una mano, 2 = dos manos (se elige en el menu de inicio)
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ mensajes en pantalla
@@ -412,7 +413,8 @@ function recenter() {
     ['Lente +', G.lente, 1, () => { cfg.k1 = clamp(cfg.k1 + 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Lente -', G.lente, -1, () => { cfg.k1 = clamp(cfg.k1 - 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Ojos +', G.separacion, 1, () => { cfg.sep = clamp(cfg.sep - 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
-    ['Calidad', G.calidad, 0, () => { const qs = [0.7, 0.85, 1.0]; let i = qs.findIndex((v) => Math.abs(v - cfg.q) < 0.01); cfg.q = qs[(i + 1) % qs.length]; store.set('q3', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }],
+    ['Calidad', G.calidad, 0, () => { const qs = [0.7, 0.85, 1.0]; let i = qs.findIndex((v) => Math.abs(v - cfg.q) < 0.01); cfg.q = qs[(i + 1) % qs.length]; store.set('q4', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }],
+    ['Manos', G.centrar, 0, () => { if (wins.inicio) openApp(wins.inicio); }],
     ['Ojos -', G.separacion, -1, () => { cfg.sep = clamp(cfg.sep + 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
   ];
   const th = CTRL_THETA * Math.PI / 180;
@@ -551,6 +553,33 @@ function handLine(c, ang, len, wd, col, tail) {
   c.save(); c.rotate(ang); c.strokeStyle = col; c.lineCap = 'round'; c.lineWidth = wd;
   c.beginPath(); c.moveTo(0, tail || 0); c.lineTo(0, -len); c.stroke(); c.restore();
 }
+// menu de inicio: elegir una o dos manos y la calidad
+createWindow({
+  id: 'inicio', cw: 1400, ch: 940, worldW: 2.3, y: 0.03,
+  draw(w) {
+    const c = w.ctx;
+    c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = '700 64px ' + FONT; c.fillText('Spatial Home', 700, 120);
+    c.font = '500 40px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.8)'; c.fillText('¿Cómo querés usar las manos?', 700, 200);
+    const on = (m) => handMode === m;
+    btn(w, 'm1', 90, 260, 590, 300, on(1) ? 'rgba(10,132,255,0.60)' : 'rgba(255,255,255,0.14)', '#fff', null, 0, { rad: 48 });
+    btn(w, 'm2', 720, 260, 590, 300, on(2) ? 'rgba(10,132,255,0.60)' : 'rgba(255,255,255,0.14)', '#fff', null, 0, { rad: 48 });
+    c.fillStyle = '#fff'; c.font = '700 60px ' + FONT; c.fillText('1 mano', 385, 350); c.fillText('2 manos', 1015, 350);
+    c.font = '500 31px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.85)';
+    c.fillText('Zoom: puño cerrado y', 385, 430); c.fillText('acercar o alejar la mano', 385, 474);
+    c.fillText('Zoom: gesto OK con las', 1015, 430); c.fillText('dos manos, separarlas', 1015, 474);
+    c.font = '500 36px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.8)'; c.fillText('Calidad de imagen', 700, 640);
+    [[0.7, 'Baja 70%'], [0.85, 'Media 85%'], [1, 'Alta 100%']].forEach((q, i) => {
+      const a = Math.abs(cfg.q - q[0]) < 0.01;
+      btn(w, 'q' + q[0], 130 + i * 400, 690, 380, 110, a ? 'rgba(10,132,255,0.60)' : 'rgba(255,255,255,0.14)', '#fff', q[1], 38, { weight: 600 });
+    });
+  },
+  onRegion(id, w) {
+    if (id === 'm1' || id === 'm2') { handMode = id === 'm1' ? 1 : 2; store.set('hm', handMode); flash(handMode === 1 ? 'Modo: 1 mano' : 'Modo: 2 manos'); closeApp(); return; }
+    if (id.charAt(0) === 'q') { cfg.q = parseFloat(id.slice(1)); store.set('q4', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }
+  },
+});
+
 createWindow({
   id: 'reloj', cw: 1200, ch: 800, worldW: 2.2, y: 0.03,
   tick(w, now) {
@@ -1382,7 +1411,7 @@ function onHands(res) {
   }
   const L = an[pi].L, size = an[pi].size, raw = an[pi].raw, others = an[pi].others;
   hand.ratio = hand.ever ? hand.ratio * 0.5 + raw * 0.5 : raw;
-  hand.sz = hand.sz ? hand.sz * 0.6 + size * 0.4 : size;
+  hand.sz = (hand.sz && performance.now() - hand.t < 350) ? hand.sz * 0.6 + size * 0.4 : size;
   hand.ok = an[pi].ok;
   // gesto de desplazar (rueda del raton): indice y medio juntos y estirados, anular y menique cerrados
   const two = ext(L, 8, 6) && ext(L, 12, 10) && !ext(L, 16, 14) && !ext(L, 20, 18) && d(L[8], L[12]) / size < 0.6;
@@ -1392,13 +1421,18 @@ function onHands(res) {
   const isFist = e4 === 0 && d(L[12], L[0]) / size < 1.15 && d(L[8], L[0]) / size < 1.25;
   hand.openN = isOpen ? Math.min(6, (hand.openN || 0) + 1) : Math.max(0, (hand.openN || 0) - 2);
   hand.fistN = isFist ? Math.min(6, (hand.fistN || 0) + 1) : Math.max(0, (hand.fistN || 0) - 2);
+  // modo 1 mano: puno cerrado + acercar o alejar la mano = el mismo zoom que el gesto de dos manos (no en la app Camara, que usa el puno para sacar la foto)
+  if (handMode === 1 && an.length === 1 && !(winState.cur && winState.cur.id === 'camara')) {
+    hand.duoOn = hand.fistN >= (hand.duoOn ? 1 : 3);
+    if (hand.duoOn) hand.duoDist = hand.sz * 3;
+  } else if (handMode === 1) hand.duoOn = false;
   hand.open = hand.openN >= 2 && !hand.duoOn; hand.fist = hand.fistN >= 2 && !hand.duoOn;
   hand.scroll = hand.twoN >= 3 && !hand.duoOn;
   if (hand.scroll || hand.duoOn) hand.pinch = false;
   else if (!hand.pinch && hand.ratio < 0.30 && hand.ok) hand.pinch = true;
   else if (hand.pinch && (hand.ratio > 0.45 || others === 0)) hand.pinch = false;
   const px = hand.x, py = hand.y, dtm = performance.now() - hand.t;
-  if (hand.duoOn) { hand.x = (an[0].cx + an[1].cx) / 2; hand.y = (an[0].cy + an[1].cy) / 2; }
+  if (hand.duoOn && an.length === 2) { hand.x = (an[0].cx + an[1].cx) / 2; hand.y = (an[0].cy + an[1].cy) / 2; }
   else if (hand.scroll) { hand.x = (L[8].x + L[12].x) / 2; hand.y = (L[8].y + L[12].y) / 2; }
   else { hand.x = an[pi].cx; hand.y = an[pi].cy; } // punto donde se juntan pulgar e indice
   if (hand.ever && dtm > 0 && dtm < 300) { hand.vx = (hand.vx || 0) * 0.5 + ((hand.x - px) / dtm) * 0.5; hand.vy = (hand.vy || 0) * 0.5 + ((hand.y - py) / dtm) * 0.5; } else { hand.vx = hand.vy = 0; }
@@ -1447,7 +1481,7 @@ async function startHands() {
     hands.onResults(onHands);
     await hands.initialize();
     const loop = async () => {
-      const need = winState.cur ? 2 : 1;
+      const need = (handMode === 2 && winState.cur && winState.cur.id !== 'inicio') ? 2 : 1;
       if (need !== want) { want = need; hands.setOptions({ maxNumHands: want }); }
       if (ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth)) {
         try { await hands.send({ image: ar.on ? arCv : video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
@@ -1481,7 +1515,7 @@ if (!NATIVE) {
 const cur = { x: 0, y: 0, vis: false, pinchT: 0, pressT: 0 };
 const ray = new THREE.Raycaster();
 let hovered = null, pressedBtn = null, prevPinch = false;
-let duoPrev = false, duoD0 = 1, duoS0 = 1, duoShown = 1;
+let duoWin = null, duoPrev = false, duoD0 = 1, duoS0 = 1, duoShown = 1;
 let pressedReg = null, pressedWin = null, holdT = 0, holdDone = false, holdX = 0, holdY = 0, scrollPrev = null, scrollLastT = 0;
 
 function handToNdc(x, y) {
@@ -1528,7 +1562,7 @@ function updateInteraction(dt, now) {
   const duo = live && hand.duoOn && (NATIVE || !mouse.active);
   if (duo) { pinch = false; if (cur.vis) cur.pinchT = 0; }
   if (duo && ww && !curMod) {
-    if (!duoPrev) { duoD0 = hand.duoDist; duoS0 = ww.us || 1; }
+    if (!duoPrev || duoWin !== ww) { duoD0 = hand.duoDist; duoS0 = ww.us || 1; duoWin = ww; }
     const k = clamp(hand.duoDist / Math.max(1e-3, duoD0), 0.25, 4);
     const target = clamp(duoS0 * k, 0.55, 2.2);
     ww.us = (ww.us || 1) + (target - (ww.us || 1)) * (1 - Math.exp(-dt * 14));
@@ -1684,8 +1718,9 @@ function frame() {
 addEventListener('resize', resize);
 resize();
 startCamera();
+if (!Q.has('noinicio')) openApp(wins.inicio);
 frame();
-window.__app = { drawApp, disarmApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { drawApp, disarmApp, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
