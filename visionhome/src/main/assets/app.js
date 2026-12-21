@@ -1,6 +1,5 @@
 import * as THREE from './lib/three.module.min.js';
 import { createDraw, BRUSHES, PER_PAGE, hsv } from './draw.js';
-import { createPizza } from './pizza.js';
 import { createDisarm } from './disarm.js';
 
 THREE.ColorManagement.enabled = false;
@@ -143,10 +142,6 @@ const G = {
     c.fillStyle = WHITE; rr(c, 40, 118, 70, 44, 10); c.fill(); rr(c, 150, 118, 70, 44, 10); c.fill();
     c.fillStyle = 'rgba(255,255,255,0.65)'; rr(c, 92, 54, 72, 40, 8); c.fill(); rr(c, 92, 186, 72, 40, 8); c.fill();
     c.fillStyle = '#2a63d8'; c.beginPath(); c.arc(75, 140, 9, 0, TAU); c.fill(); c.beginPath(); c.arc(185, 140, 9, 0, TAU); c.fill();
-  },
-  pizza(c) {
-    c.fillStyle = WHITE; c.beginPath(); c.moveTo(128, 206); c.lineTo(62, 76); c.arc(128, 76, 66, Math.PI, Math.PI * 2, false); c.closePath(); c.fill();
-    c.fillStyle = '#e0451f'; c.beginPath(); c.arc(106, 100, 11, 0, TAU); c.fill(); c.beginPath(); c.arc(148, 108, 11, 0, TAU); c.fill(); c.beginPath(); c.arc(128, 150, 11, 0, TAU); c.fill();
   },
   camara(c) {
     c.fillStyle = WHITE;
@@ -360,7 +355,7 @@ function addButton(o) {
 
 const appButtons = [], pageDots = [];
 const APP_WIN = {
-  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Dibujo: () => wins.dibujo, 'Pizzería': () => wins.pizza, Desarme: () => wins.desarme,
+  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Dibujo: () => wins.dibujo, Desarme: () => wins.desarme,
   YouTube: () => webApp('YouTube', 'https://m.youtube.com'), TikTok: () => webApp('TikTok', 'https://www.tiktok.com'),
   Netflix: () => webApp('Netflix', 'https://www.netflix.com'), Google: () => webApp('Google', 'https://www.google.com'),
 };
@@ -369,7 +364,7 @@ const APPS = [
   ['YouTube', '#ff5a5a', '#c4121a', G.youtube], ['TikTok', '#2a2a30', '#050507', G.tiktok],
   ['Netflix', '#3a3a40', '#0c0c0e', G.netflix], ['Reloj', '#34343a', '#0c0c0e', G.reloj],
   ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google],
-  ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo], ['Pizzería', '#ffcf5a', '#e2461f', G.pizza], ['Desarme', '#7fe3f5', '#2a63d8', G.desarme],
+  ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo], ['Desarme', '#7fe3f5', '#2a63d8', G.desarme],
 ];
 const ROWS = [
   { y: 0.7, thetas: [-24, -8, 8, 24] },
@@ -893,7 +888,7 @@ async function takeShot(w) {
 
 
 // ---------------- 6DoF con ARCore: la camara pasa a ARCore y de ahi llegan las imagenes y tu posicion
-const ar = { on: false, wanted: true, wantPlanes: false, planes: [], ready: false, status: '', seq: 0, tok: 0, calibrated: false, yawAcc: [], p0: null, yaw: 0, startT: 0, tx: 0, ty: 0, tz: 0, sx: 0, sy: 0, sz: 0 };
+const ar = { on: false, wanted: true, ready: false, status: '', seq: 0, tok: 0, calibrated: false, yawAcc: [], p0: null, yaw: 0, startT: 0, tx: 0, ty: 0, tz: 0, sx: 0, sy: 0, sz: 0 };
 const arCv = document.createElement('canvas'); arCv.width = 640; arCv.height = 480;
 let arTex = null;
 const AX_Y = new THREE.Vector3(0, 1, 0);
@@ -936,7 +931,6 @@ async function arPump(tok) {
       if (r.status === 200) {
         const sq = +r.headers.get('X-Seq'), rot = +r.headers.get('X-Rot') || 0;
         const pose = (r.headers.get('X-Pose') || '').split(',').map(Number);
-        if (ar.wantPlanes) ar.planes = (r.headers.get('X-Planes') || '').split(';').filter(Boolean).map((q) => q.split(',').map(Number)).filter((q) => q.length === 10 && q.every(Number.isFinite));
         const bmp = await createImageBitmap(await r.blob());
         drawAr(bmp, rot); bmp.close(); ar.seq = sq;
         if (st === 'tracking' && pose.length === 7 && pose.every(Number.isFinite)) arPose(pose);
@@ -955,7 +949,7 @@ async function arBegin() {
   await new Promise((res) => setTimeout(res, 600));
   if (!ar.on || ar.tok !== tok) return;
   let r = 'error:sin puente';
-  try { r = String(window.VH.arStart(!!ar.wantPlanes)); } catch (e) { r = 'error:' + e; }
+  try { r = String(window.VH.arStart(false)); } catch (e) { r = 'error:' + e; }
   if (r === 'ok') { arPump(tok); return; }
   if (r === 'sin_soporte') arFail('Este celular no soporta ARCore. Se usa el modo de gestos.');
   else if (r === 'instalar') arFail('Falta "Servicios de Google Play para RA". Instalalo desde Play Store y volvé a entrar.');
@@ -963,26 +957,16 @@ async function arBegin() {
 }
 function arEnd(restartCam) {
   if (!ar.on) return;
-  ar.on = false; ar.planes = []; ar.tok++; ar.ready = false; ar.calibrated = false; ar.yawAcc = []; arSetStatus('apagado');
+  ar.on = false; ar.tok++; ar.ready = false; ar.calibrated = false; ar.yawAcc = []; arSetStatus('apagado');
   try { window.VH.arStop(); } catch (e) { /* nada */ }
   if (restartCam) { camReady = false; startCamera(); }
 }
 
-// ---------------- Apps 3D nuevas: Dibujo, Tiro al blanco y Pizzeria (motores en draw.js, shooter.js y pizza.js)
+// ---------------- Apps 3D: Dibujo y Desarme (motores en draw.js y disarm.js)
 const eyePos = new THREE.Vector3();   // posicion de tu cabeza (con ARCore se mueve cuando caminas; si no, queda en el origen)
 function mkRay(nx, ny) { ray.setFromCamera({ x: nx, y: ny }, centerCam); return new THREE.Ray(ray.ray.origin.clone(), ray.ray.direction.clone()); }
-function scenePlanes() {   // planos de ARCore pasados al mundo de la escena
-  if (!ar.calibrated || !ar.p0) return [];
-  const out = [];
-  for (const p of ar.planes) {
-    const c = new THREE.Vector3(p[1] - ar.p0[0], p[2] - ar.p0[1], p[3] - ar.p0[2]).applyAxisAngle(AX_Y, ar.yaw);
-    const n = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(p[4], p[5], p[6], p[7])).applyAxisAngle(AX_Y, ar.yaw);
-    out.push({ type: p[0], c, n, ex: p[8], ez: p[9] });
-  }
-  return out;
-}
-const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, planes: scenePlanes, onPhase: (p) => { if (NATIVE && ar.on) nativeCall('arPlanes', p !== 'juego'); ar.wantPlanes = p !== 'juego'; if (p === 'juego') ar.planes = []; } };
-const drawApp = createDraw(appEnv), pizzaApp = createPizza(appEnv), disarmApp = createDisarm(appEnv);
+const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash };
+const drawApp = createDraw(appEnv), disarmApp = createDisarm(appEnv);
 let curMod = null;
 function modBump() { if (curMod) curMod.bump(); }
 const arLine = () => (ar.on ? (ar.calibrated ? '6DoF activo' : '6DoF: ' + (ar.status || '...')) : '6DoF apagado');
@@ -1038,7 +1022,7 @@ function brushIcon(c, br, x, y, w, h, col) {
 }
 createWindow({
   id: 'dibujo', cw: 800, ch: 1340, worldW: 1.25, y: 0, theta: -22, lastV: -1, dragIds: ['size', 'wheel', 'val'],
-  onOpen(w) { curMod = drawApp; ar.wantPlanes = false; drawApp.enter(); w.lastV = -1; w.dirty = true; flash('Mantené el gesto OK y mové la mano para dibujar. Caminá alrededor (6DoF)', 4500); if (ar.wanted) arBegin(); },
+  onOpen(w) { curMod = drawApp; drawApp.enter(); w.lastV = -1; w.dirty = true; flash('Mantené el gesto OK y mové la mano para dibujar. Caminá alrededor (6DoF)', 4500); if (ar.wanted) arBegin(); },
   onClose() { drawApp.exit(); curMod = null; arEnd(true); },
   tick(w) { if (w.lastV !== drawApp.S.version) { w.lastV = drawApp.S.version; return true; } return false; },
   draw(w, now) {
@@ -1112,44 +1096,12 @@ createWindow({
   },
 });
 
-// ---- Pizzeria (ARCore)
-createWindow({
-  id: 'pizza', cw: 1400, ch: 470, worldW: 1.9, y: 1.0, lastV: -1,
-  onOpen(w) {
-    curMod = pizzaApp; ar.wantPlanes = true; pizzaApp.enter(); w.lastV = -1; w.dirty = true;
-    if (ar.wanted) arBegin(); else flash('6DoF apagado: la pizzería funciona igual, sin caminar', 4000);
-    flash('Mové la cabeza despacio para que ARCore detecte el piso y las paredes', 6000);
-  },
-  onClose() { pizzaApp.exit(); curMod = null; ar.wantPlanes = false; arEnd(true); },
-  tick(w) { const v = pizzaApp.S.version + (ar.calibrated ? 1000 : 0) + (ar.on ? 2000 : 0) + (pizzaApp.S.planes || 0) * 10000; if (w.lastV !== v) { w.lastV = v; return true; } return false; },
-  draw(w) {
-    const c = w.ctx, S = pizzaApp.S, off = 'rgba(255,255,255,0.20)';
-    c.fillStyle = '#fff'; c.font = '700 50px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Pizzería', 60, 66);
-    c.font = '500 34px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.9)';
-    wrapText(c, pizzaApp.stepText(), 60, 135, 800, 44);
-    if (S.phase === 'juego') {
-      c.font = '600 32px ' + FONT; c.fillStyle = '#ffd36a'; c.fillText('Pedido: ' + pizzaApp.info().orderName, 60, 300);
-      c.fillStyle = '#fff'; c.fillText('Puntos ' + S.score + '    Entregadas ' + S.served, 60, 352);
-    } else { c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Planos detectados: ' + S.planes, 60, 300); }
-    c.font = '500 26px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText(arLine(), 60, 410);
-    btn(w, 'music', 940, 110, 380, 84, S.music ? 'rgba(80,200,120,0.85)' : off, '#fff', S.music ? 'Música: sí' : 'Música: no', 34, { weight: 600 });
-    btn(w, 'again', 940, 214, 380, 84, off, '#fff', 'Reubicar todo', 34, { weight: 600 });
-    btn(w, 'sixdof', 940, 318, 380, 84, ar.on ? (ar.calibrated ? 'rgba(80,200,120,0.85)' : 'rgba(255,190,70,0.85)') : off, '#fff', ar.on ? '6DoF: apagar' : '6DoF: encender', 34, { weight: 600 });
-  },
-  onRegion(id, w) {
-    if (id === 'music') pizzaApp.toggleMusic();
-    else if (id === 'again') pizzaApp.replace();
-    else if (id === 'sixdof') { if (ar.on) { ar.wanted = false; arEnd(true); flash('6DoF apagado', 2500); } else { ar.wanted = true; arBegin(); } }
-    w.dirty = true;
-  },
-});
-
 // ---- Desarme (VR box y celular en vista explosionada, con 6DoF para caminar alrededor)
 const DSX = { x0: 70, x1: 730, y: 318 };
 createWindow({
   id: 'desarme', cw: 800, ch: 1060, worldW: 1.25, y: 0, theta: -27, lastV: -1, dragIds: ['ex'],
   onOpen(w) {
-    curMod = disarmApp; ar.wantPlanes = false; disarmApp.enter(); w.lastV = -1; w.dirty = true;
+    curMod = disarmApp; disarmApp.enter(); w.lastV = -1; w.dirty = true;
    
     flash('Dos manos en OK: separalas para desarmar. Pellizcá una pieza para ver qué es', 5500);
     if (ar.wanted) arBegin();
@@ -1371,7 +1323,7 @@ function updateDbg(now) {
   if (now > 30000) { dbgMesh.visible = false; return; }
   c.font = '600 21px system-ui, Roboto, sans-serif'; c.fillStyle = 'rgba(255,255,255,0.85)'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.shadowColor = 'rgba(0,0,0,0.8)'; c.shadowBlur = 6;
-  c.fillText(renderFps + ' fps | manos ' + handFps + '/s | ' + trackerName, 192, 26);
+  c.fillText(renderFps + ' fps | manos ' + handFps + '/s', 192, 26);
   dbgTex.needsUpdate = true;
 }
 
@@ -1485,85 +1437,20 @@ async function startCamera() {
   if (!Q.has('nohands') && !handsStarted) { handsStarted = true; startHands(); }
 }
 
-let trackerName = 'legacy';
-// Seguimiento nuevo (MediaPipe Tasks, GPU) en un hilo aparte: la pagina solo manda cuadros chicos y recibe los puntos de la mano.
-// Si el hilo no arranca, se usa el seguimiento anterior.
-function startTasksHands() {
-  return new Promise((resolve) => {
-    let worker = null, done = false;
-    const finish = (ok) => { if (done) return; done = true; if (!ok && worker) { try { worker.terminate(); } catch (e) { /* nada */ } } resolve(ok); };
-    try {
-      const base = new URL('lib/tasks-vision/', location.href).href;
-      worker = new Worker(new URL('handworker.js', location.href).href);
-      setTimeout(() => finish(false), 25000);
-      let inflight = 0, sentAt = 0, running = false;
-      const start = () => {
-        running = true;
-        const feed = async () => {
-          const now = performance.now(), idle = now - hand.t > 1500;
-          if (inflight && now - sentAt > 1500) inflight = 0;     // por si el hilo se cuelga
-          const src = window.__feedImg || (ar.on ? arCv : video), ready = window.__feedImg || (ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth));
-          if (!inflight && ready && now - sentAt > (idle ? 90 : 0)) {
-            inflight = 1; sentAt = now;
-            try {
-              const sw = src.videoWidth || src.width, sh = src.videoHeight || src.height;
-              const bmp = await createImageBitmap(src, { resizeWidth: 320, resizeHeight: Math.round(320 * sh / sw), resizeQuality: 'low' });
-              worker.postMessage({ type: 'frame', bmp, ts: performance.now() }, [bmp]);
-            } catch (e) { inflight = 0; }
-          }
-          next();
-        };
-        let pend = 0;
-        const next = () => {
-          const id = ++pend, go = () => { if (id !== pend) return; pend++; feed(); };
-          if (!ar.on && video.requestVideoFrameCallback) video.requestVideoFrameCallback(go);
-          setTimeout(go, ar.on ? 20 : 100);
-        };
-        feed();
-      };
-      worker.onmessage = (e) => {
-        const m = e.data;
-        if (m.type === 'ready') { trackerName = 'tasks ' + m.how + ' hilo'; finish(true); if (!running) start(); }
-        else if (m.type === 'fail') { handsErr = 'Tasks: ' + m.why; finish(false); }
-        else if (m.type === 'res') { inflight = 0; if (m.lm.length) onHands({ multiHandLandmarks: m.lm }); }
-        else if (m.type === 'err') { inflight = 0; handsErr = 'Tasks: ' + m.why; }
-      };
-      worker.onerror = (e) => { handsErr = 'Tasks: ' + String(e && e.message || 'error').slice(0, 60); finish(false); };
-      worker.postMessage({ type: 'init', base });
-    } catch (e) { handsErr = 'Tasks: ' + String(e && e.message || e).slice(0, 60); finish(false); }
-  });
-}
-
+// Seguimiento de manos de siempre (MediaPipe Hands): se manda cada imagen apenas termina la anterior, sin pausas ni imagen reducida.
+// Con 1 mano busca menos (mas rapido); se pasa a 2 manos solo cuando hay una ventana o app abierta (gesto de dos manos).
 async function startHands() {
-  if (await startTasksHands()) return;
-  if (handsErr.startsWith('Tasks:')) setTimeout(() => { if (trackerName === 'legacy') handsErr = ''; }, 6000);
-  startLegacyHands();
-}
-
-async function startLegacyHands() {
   try {
     const hands = new window.Hands({ locateFile: (f) => 'lib/mediapipe/' + f });
-    hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
+    let want = 1;
+    hands.setOptions({ maxNumHands: want, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
     hands.onResults(onHands);
     await hands.initialize();
-    // la deteccion corre en el hilo principal y frena el dibujo: se espacia segun lo que tarda y se reduce la imagen que se le manda
-    const sm = document.createElement('canvas'), sx = sm.getContext('2d');
-    let lastSend = 0, ema = 40;
     const loop = async () => {
-      const now0 = performance.now(), idle = now0 - hand.t > 1500;
-      const gap = Math.max(idle ? 120 : 25, ema * 1.15) + (ar.on ? 10 : 0);
-      const wait = gap - (now0 - lastSend);
-      if (wait > 0) { setTimeout(loop, wait); return; }
-      lastSend = now0;
-      const src = ar.on ? arCv : video, srcOk = ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth);
-      if (srcOk) {
-        try {
-          const sw = ar.on ? arCv.width : video.videoWidth, sh = ar.on ? arCv.height : video.videoHeight;
-          if (sm.width !== 320 || sm.height !== Math.round(320 * sh / sw)) { sm.width = 320; sm.height = Math.round(320 * sh / sw); }
-          sx.drawImage(src, 0, 0, sm.width, sm.height);
-          await hands.send({ image: sm });
-          ema = ema * 0.8 + (performance.now() - now0) * 0.2;
-        } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
+      const need = winState.cur ? 2 : 1;
+      if (need !== want) { want = need; hands.setOptions({ maxNumHands: want }); }
+      if (ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth)) {
+        try { await hands.send({ image: ar.on ? arCv : video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
       }
       setTimeout(loop, 0);
     };
@@ -1798,7 +1685,7 @@ addEventListener('resize', resize);
 resize();
 startCamera();
 frame();
-window.__app = { get tracker() { return trackerName; }, get handsErr() { return handsErr; }, drawApp, pizzaApp, disarmApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { drawApp, disarmApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
