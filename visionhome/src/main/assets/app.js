@@ -957,7 +957,7 @@ function arEnd(restartCam) {
 // ---------------- Apps 3D: Dibujo y Desarme (motores en draw.js y disarm.js)
 const eyePos = new THREE.Vector3();   // posicion de tu cabeza (con ARCore se mueve cuando caminas; si no, queda en el origen)
 function mkRay(nx, ny) { ray.setFromCamera({ x: nx, y: ny }, centerCam); return new THREE.Ray(ray.ray.origin.clone(), ray.ray.direction.clone()); }
-const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash };
+const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, oneHand: () => handMode === 1 };
 const drawApp = createDraw(appEnv), disarmApp = createDisarm(appEnv), gameApp = createGames(appEnv);
 let curMod = null;
 function modBump() { if (curMod) curMod.bump(); }

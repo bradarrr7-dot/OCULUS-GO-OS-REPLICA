@@ -138,10 +138,10 @@ export function createGames(env) {
     for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(BOX, bas(i % 2 ? 0x6a8bff : 0xff5fa2, 0.5)); m.scale.set(0.05, 0.05, 1.2); g.add(m); sides.push(m); }
     function layout() { frame.scale.set(fw() * 2 + 0.6, fh() * 2 + 0.6, 0.02); }
     function spawn(arriveSlot) {
-      const n = Math.random() < 0.2 ? 2 : 1; const used = [];
+      const one = env.oneHand && env.oneHand(), n = !one && Math.random() < 0.2 ? 2 : 1; const used = [];
       for (let k = 0; k < n; k++) {
         let lane = Math.floor(Math.random() * 4), row = Math.floor(Math.random() * 3); const key = lane * 3 + row; if (used.includes(key)) continue; used.push(key);
-        const col = Math.random() < 0.5 ? 0xff3b5c : 0x2f8bff, m = new THREE.Mesh(BOX, lam(col, 0.55)); m.scale.setScalar(0.3);
+        const col = one || Math.random() < 0.5 ? 0x2f8bff : 0xff3b5c, m = new THREE.Mesh(BOX, lam(col, 0.55)); m.scale.setScalar(0.3);
         m.position.set((lane - 1.5) * fw() * 0.62, (row - 1) * fh() * 0.78, Z0); m.rotation.set(rnd(0, 1), rnd(0, 1), 0); m.userData = { lane, col }; g.add(m); cubes.push(m);
       }
     }
