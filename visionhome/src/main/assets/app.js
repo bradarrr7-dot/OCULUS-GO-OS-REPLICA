@@ -519,11 +519,11 @@ function drawChrome(w) {
   const h = c.createLinearGradient(0, 0, 0, ch * 0.3); h.addColorStop(0, 'rgba(255,255,255,0.14)'); h.addColorStop(1, 'rgba(255,255,255,0)');
   c.fillStyle = h; c.fillRect(0, 0, cw, ch * 0.3); c.restore();
   w.regions = [];
-  btn(w, 'close', cw / 2 - 50, ch - 126, 100, 100, 'rgba(255,255,255,0.22)', '#fff', null);
-  c.strokeStyle = '#fff'; c.lineWidth = 9; c.lineCap = 'round';
-  const cx = cw / 2, cy = ch - 76;
-  c.beginPath(); c.moveTo(cx - 19, cy - 19); c.lineTo(cx + 19, cy + 19); c.moveTo(cx + 19, cy - 19); c.lineTo(cx - 19, cy + 19); c.stroke();
-  if (!w.web) btn(w, 'close', cw - 250, 22, 210, 72, 'rgba(235,70,70,0.92)', '#fff', 'Salir  ✕', 34, { weight: 700 });   // boton grande arriba a la derecha
+  btn(w, 'close', cw / 2 - 70, ch - 156, 140, 140, 'rgba(255,255,255,0.26)', '#fff', null);
+  c.strokeStyle = '#fff'; c.lineWidth = 14; c.lineCap = 'round';
+  const cx = cw / 2, cy = ch - 86;
+  c.beginPath(); c.moveTo(cx - 30, cy - 30); c.lineTo(cx + 30, cy + 30); c.moveTo(cx + 30, cy - 30); c.lineTo(cx - 30, cy + 30); c.stroke();
+  if (!w.web) btn(w, 'close', cw - 320, 16, 290, 104, 'rgba(235,70,70,0.92)', '#fff', 'Salir  ✕', 46, { weight: 700 });   // boton grande arriba a la derecha
 }
 
 function btn(w, id, x, y, wd, ht, fill, fg, label, px, o) {
@@ -1142,7 +1142,7 @@ createWindow({
   tick(w) { if (w.lastV !== gameApp.S.version) { w.lastV = gameApp.S.version; return true; } return false; },
   draw(w) {
     const c = w.ctx, S = gameApp.S;
-    c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.font = '700 54px ' + FONT; c.fillText(S.name, 44, 74);
+    c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.font = '700 44px ' + FONT; c.fillText(S.name, 40, 70);
     c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Puntos', 44, 156);
     c.fillStyle = '#fff'; c.font = '800 118px ' + FONT; c.fillText(String(S.score), 44, 236);
     c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Mejor: ' + S.best, 44, 316);
@@ -1382,7 +1382,7 @@ function setHud(text) {
 // ------------------------------------------------------------------ mano gris (como en Quest)
 let handCv = document.createElement('canvas');
 let handTex = null;
-const handMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.16, depthTest: false, depthWrite: false });
+const handMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.05, depthTest: false, depthWrite: false });
 const handMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), handMat);
 handMesh.visible = false; handMesh.renderOrder = 8;
 overlayScene.add(handMesh);
@@ -1538,7 +1538,7 @@ function onHands(res) {
   else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { S[i2].x += (a.L[i2].x - S[i2].x) * 0.6; S[i2].y += (a.L[i2].y - S[i2].y) * 0.6; } });
   hand.S = hand.SS[Math.min(pi, hand.SS.length - 1)];
   hand.n = an.length;
-  hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 && a.ok, gx: (a.L[0].x + a.L[5].x + a.L[9].x + a.L[13].x + a.L[17].x) / 5, gy: (a.L[0].y + a.L[5].y + a.L[9].y + a.L[13].y + a.L[17].y) / 5 }));
+  hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 && a.ok, gx: a.L[8].x, gy: a.L[8].y }));
   hand.dirty = true;
   hand.t = nowT; hand.ever = true; handCount++;
 }
