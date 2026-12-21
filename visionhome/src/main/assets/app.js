@@ -1,6 +1,5 @@
 import * as THREE from './lib/three.module.min.js';
 import { createDraw, BRUSHES, PER_PAGE, hsv } from './draw.js';
-import { createShooter } from './shooter.js';
 import { createPizza } from './pizza.js';
 
 THREE.ColorManagement.enabled = false;
@@ -137,12 +136,6 @@ const G = {
     c.fillStyle = 'rgba(255,255,255,0.6)'; rr(c, -20, -78, 40, 24, 8); c.fill();
     c.fillStyle = WHITE; c.beginPath(); c.moveTo(-20, 38); c.lineTo(20, 38); c.lineTo(0, 78); c.closePath(); c.fill(); c.restore();
     c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(44, 190); c.bezierCurveTo(70, 150, 96, 220, 124, 186); c.stroke();
-  },
-  tiro(c) {
-    c.strokeStyle = WHITE; c.lineWidth = 11; c.beginPath(); c.arc(128, 128, 74, 0, TAU); c.stroke();
-    c.lineWidth = 9; c.beginPath(); c.arc(128, 128, 42, 0, TAU); c.stroke();
-    c.fillStyle = WHITE; c.beginPath(); c.arc(128, 128, 14, 0, TAU); c.fill();
-    c.lineWidth = 8; c.lineCap = 'round'; c.beginPath(); c.moveTo(128, 30); c.lineTo(128, 62); c.moveTo(128, 194); c.lineTo(128, 226); c.moveTo(30, 128); c.lineTo(62, 128); c.moveTo(194, 128); c.lineTo(226, 128); c.stroke();
   },
   pizza(c) {
     c.fillStyle = WHITE; c.beginPath(); c.moveTo(128, 206); c.lineTo(62, 76); c.arc(128, 76, 66, Math.PI, Math.PI * 2, false); c.closePath(); c.fill();
@@ -360,7 +353,7 @@ function addButton(o) {
 
 const appButtons = [], pageDots = [];
 const APP_WIN = {
-  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Dibujo: () => wins.dibujo, Tiro: () => wins.tiro, 'Pizzería': () => wins.pizza,
+  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Dibujo: () => wins.dibujo, 'Pizzería': () => wins.pizza,
   YouTube: () => webApp('YouTube', 'https://m.youtube.com'), TikTok: () => webApp('TikTok', 'https://www.tiktok.com'),
   Netflix: () => webApp('Netflix', 'https://www.netflix.com'), Google: () => webApp('Google', 'https://www.google.com'),
 };
@@ -369,7 +362,7 @@ const APPS = [
   ['YouTube', '#ff5a5a', '#c4121a', G.youtube], ['TikTok', '#2a2a30', '#050507', G.tiktok],
   ['Netflix', '#3a3a40', '#0c0c0e', G.netflix], ['Reloj', '#34343a', '#0c0c0e', G.reloj],
   ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google],
-  ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo], ['Tiro', '#ff6b6b', '#8e1212', G.tiro], ['Pizzería', '#ffcf5a', '#e2461f', G.pizza],
+  ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo], ['Pizzería', '#ffcf5a', '#e2461f', G.pizza],
 ];
 const ROWS = [
   { y: 0.7, thetas: [-24, -8, 8, 24] },
@@ -981,8 +974,8 @@ function scenePlanes() {   // planos de ARCore pasados al mundo de la escena
   }
   return out;
 }
-const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, planes: scenePlanes };
-const drawApp = createDraw(appEnv), shooterApp = createShooter(appEnv), pizzaApp = createPizza(appEnv);
+const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, planes: scenePlanes, onPhase: (p) => { if (NATIVE && ar.on) nativeCall('arPlanes', p !== 'juego'); ar.wantPlanes = p !== 'juego'; if (p === 'juego') ar.planes = []; } };
+const drawApp = createDraw(appEnv), pizzaApp = createPizza(appEnv);
 let curMod = null;
 function modBump() { if (curMod) curMod.bump(); }
 const arLine = () => (ar.on ? (ar.calibrated ? '6DoF activo' : '6DoF: ' + (ar.status || '...')) : '6DoF apagado');
@@ -1112,39 +1105,15 @@ createWindow({
   },
 });
 
-// ---- Tiro al blanco
-createWindow({
-  id: 'tiro', cw: 1300, ch: 440, worldW: 1.8, y: -1.0, lastV: -1,
-  onOpen(w) { curMod = shooterApp; shooterApp.enter(); w.lastV = -1; w.dirty = true; flash('Apuntá con la mano y hacé el gesto OK para disparar', 5000); },
-  onClose() { shooterApp.exit(); curMod = null; },
-  tick(w) { if (w.lastV !== shooterApp.S.version) { w.lastV = shooterApp.S.version; return true; } return false; },
-  draw(w) {
-    const c = w.ctx, S = shooterApp.S, off = 'rgba(255,255,255,0.20)';
-    c.fillStyle = '#fff'; c.font = '700 52px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Tiro al blanco', 60, 70);
-    btn(w, 'play', 60, 130, 300, 84, S.running ? 'rgba(255,170,60,0.85)' : 'rgba(80,200,120,0.85)', '#fff', S.running ? 'Pausar' : 'Empezar', 38, { weight: 600 });
-    btn(w, 'reset', 390, 130, 260, 84, off, '#fff', 'Reiniciar', 34, { weight: 600 });
-    btn(w, 'diff', 680, 130, 340, 84, off, '#fff', 'Nivel: ' + ['Fácil', 'Medio', 'Difícil'][S.diff], 34, { weight: 600 });
-    const acc = S.shots ? Math.round(100 * S.hits / S.shots) : 0;
-    c.fillStyle = '#fff'; c.font = '700 64px ' + FONT; c.fillText(String(S.score), 60, 290); c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.65)'; c.fillText('puntos', 60, 340);
-    c.font = '600 34px ' + FONT; c.fillStyle = '#fff';
-    c.fillText('Aciertos ' + S.hits + ' / ' + S.shots + '   (' + acc + '%)', 400, 280); c.fillText('Racha ' + S.streak + '   Mejor ' + S.best, 400, 335);
-    c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText(S.running ? 'Centro del blanco: 100 puntos. Cada acierto seguido suma extra.' : 'Tocá Empezar y apuntá a los blancos que aparecen.', 400, 390);
-  },
-  onRegion(id, w) {
-    if (id === 'play') { shooterApp.toggle(); } else if (id === 'reset') shooterApp.reset(); else if (id === 'diff') shooterApp.cycleDiff();
-    w.dirty = true;
-  },
-});
-
 // ---- Pizzeria (ARCore)
 createWindow({
   id: 'pizza', cw: 1400, ch: 470, worldW: 1.9, y: 1.0, lastV: -1,
   onOpen(w) {
-    curMod = pizzaApp; ar.wantPlanes = true; pizzaApp.enter(); w.lastV = -1; w.dirty = true;
+    curMod = pizzaApp; ar.wantPlanes = true; qSaved = cfg.q; if (cfg.q > 0.7) { cfg.q = 0.7; resize(); } pizzaApp.enter(); w.lastV = -1; w.dirty = true;
     if (ar.wanted) arBegin(); else flash('6DoF apagado: la pizzería funciona igual, sin caminar', 4000);
     flash('Mové la cabeza despacio para que ARCore detecte el piso y las paredes', 6000);
   },
-  onClose() { pizzaApp.exit(); curMod = null; ar.wantPlanes = false; arEnd(true); },
+  onClose() { pizzaApp.exit(); curMod = null; ar.wantPlanes = false; arEnd(true); if (qSaved && cfg.q !== qSaved) { cfg.q = qSaved; resize(); } },
   tick(w) { const v = pizzaApp.S.version + (ar.calibrated ? 1000 : 0) + (ar.on ? 2000 : 0) + (pizzaApp.S.planes || 0) * 10000; if (w.lastV !== v) { w.lastV = v; return true; } return false; },
   draw(w) {
     const c = w.ctx, S = pizzaApp.S, off = 'rgba(255,255,255,0.20)';
@@ -1167,7 +1136,7 @@ createWindow({
     w.dirty = true;
   },
 });
-let modIn = null;
+let modIn = null, qSaved = 0;
 
 
 // ---------------- Navegador interno (Chromium en una pantalla virtual; la imagen llega como cuadros)
@@ -1711,7 +1680,7 @@ addEventListener('resize', resize);
 resize();
 startCamera();
 frame();
-window.__app = { drawApp, shooterApp, pizzaApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { drawApp, pizzaApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;

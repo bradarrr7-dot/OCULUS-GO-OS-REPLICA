@@ -21,14 +21,15 @@ export function tone(freq, dur, type, vol, when, dest) {
   env(g, t, 0.01, dur, vol || 0.2); o.connect(g); g.connect(dest || master);
   o.start(t); o.stop(t + dur + 0.05);
 }
+let noiseBuf = null;
 function noise(dur, vol, hp, when, dest) {
   const a = audio(); if (!a) return;
-  const t = when || a.currentTime, n = Math.floor(a.sampleRate * dur), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2);
-  const s = a.createBufferSource(); s.buffer = b;
+  const t = when || a.currentTime;
+  if (!noiseBuf) { const n = Math.floor(a.sampleRate * 0.4); noiseBuf = a.createBuffer(1, n, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2); }
+  const s = a.createBufferSource(); s.buffer = noiseBuf;
   const f = a.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = hp || 800;
   const g = a.createGain(); g.gain.value = vol || 0.3;
-  s.connect(f); f.connect(g); g.connect(dest || master); s.start(t);
+  s.connect(f); f.connect(g); g.connect(dest || master); s.start(t, 0, Math.min(dur, 0.4));
 }
 export const sfx = {
   shot() { noise(0.18, 0.5, 600); tone(110, 0.14, 'square', 0.25); },

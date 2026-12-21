@@ -91,6 +91,7 @@ export function createPizza(env) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(1.5, 4, 2); group.add(sun);
   const S = { phase: 'mesa', score: 0, served: 0, order: 'pepperoni', hold: null, version: 0, music: true, planes: 0, msg: '' };
   const bump = () => { S.version++; };
+  const phase = (p) => { S.phase = p; if (env.onPhase) env.onPhase(p); };
   const ray = new THREE.Raycaster();
   const music = new Music();
 
@@ -479,9 +480,9 @@ export function createPizza(env) {
     S.planes = env.planes().length;
     if (click && ghostOk) {
       ghost(g, false); sfx.place(); ghostObj = null;
-      if (ph === 'mesa') { tablePos.copy(g.position); S.phase = 'horno'; flash('Mesa colocada. Ahora apuntá al piso y poné el horno', 4000); }
-      else if (ph === 'horno') { S.phase = 'ventana'; fbWall = null; flash('Horno colocado. Apuntá a una pared y poné la ventana de clientes', 5000); }
-      else { S.phase = 'juego'; startGame(); }
+      if (ph === 'mesa') { tablePos.copy(g.position); phase('horno'); flash('Mesa colocada. Ahora apuntá al piso y poné el horno', 4000); }
+      else if (ph === 'horno') { phase('ventana'); fbWall = null; flash('Horno colocado. Apuntá a una pared y poné la ventana de clientes', 5000); }
+      else { phase('juego'); startGame(); }
       bump();
     }
   }
@@ -506,9 +507,9 @@ export function createPizza(env) {
   }
   return {
     S, group, update, bump, music,
-    enter() { audio(); resetAll(); group.visible = true; S.phase = 'mesa'; S.score = 0; S.served = 0; prevPinch = true; lastDuo = -1; bump(); },
+    enter() { audio(); resetAll(); group.visible = true; phase('mesa'); S.score = 0; S.served = 0; prevPinch = true; lastDuo = -1; bump(); },
     exit() { resetAll(); group.visible = false; S.phase = 'mesa'; },
-    replace() { resetAll(); S.phase = 'mesa'; flash('Apuntá al piso y poné la mesa', 3500); bump(); },
+    replace() { resetAll(); phase('mesa'); flash('Apuntá al piso y poné la mesa', 3500); bump(); },
     toggleMusic() { S.music = !S.music; if (S.phase === 'juego') { if (S.music) music.start(); else music.stop(); } bump(); },
     stepText() {
       if (S.phase === 'mesa') return 'Apuntá al piso (mové la cabeza para que se detecte) y hacé clic para poner la MESA';

@@ -139,6 +139,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             /** 6DoF con ARCore: "ok", "sin_soporte", "instalar" o "error:..." */
             @JavascriptInterface
             public String arStart(boolean planes) { return arHost.start(planes); }
+            @JavascriptInterface
+            public void arPlanes(boolean on) { arHost.setPlanes(on); }
 
             @JavascriptInterface
             public void arStop() { arHost.stop(); }

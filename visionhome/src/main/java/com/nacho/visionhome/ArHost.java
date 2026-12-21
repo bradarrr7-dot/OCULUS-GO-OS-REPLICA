@@ -48,6 +48,8 @@ final class ArHost {
     private volatile String state = "apagado";
     private int rot = 0;
     private volatile boolean wantPlanes = false;
+    private volatile boolean planesChanged = false;
+    void setPlanes(boolean on) { if (on != wantPlanes) { wantPlanes = on; planesChanged = true; } }
     private String planes = "";
 
     ArHost(Activity a) { act = a; }
@@ -160,6 +162,14 @@ final class ArHost {
             session.resume();
             state = "buscando";
             while (running) {
+                if (planesChanged) {
+                    planesChanged = false;
+                    try {
+                        Config c2 = session.getConfig();
+                        c2.setPlaneFindingMode(wantPlanes ? Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL : Config.PlaneFindingMode.DISABLED);
+                        session.configure(c2);
+                    } catch (Throwable ignored) { }
+                }
                 Frame f = session.update();
                 Camera cam = f.getCamera();
                 boolean tracking = cam.getTrackingState() == TrackingState.TRACKING;
@@ -223,7 +233,7 @@ final class ArHost {
         }
         android.graphics.YuvImage yuv = new android.graphics.YuvImage(nv, ImageFormat.NV21, w, h, null);
         ByteArrayOutputStream bo = new ByteArrayOutputStream(w * h / 6);
-        yuv.compressToJpeg(new Rect(0, 0, w, h), 72, bo);
+        yuv.compressToJpeg(new Rect(0, 0, w, h), 60, bo);
         return bo.toByteArray();
     }
 }
