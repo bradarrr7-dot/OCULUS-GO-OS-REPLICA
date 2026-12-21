@@ -14,6 +14,20 @@ android {
         versionName '0.1.0'
     }
 
+    flavorDimensions 'tracker'
+    productFlavors {
+        legacy {
+            dimension 'tracker'
+            manifestPlaceholders = [appLabel: 'Spatial Home']
+        }
+        nuevo {
+            dimension 'tracker'
+            applicationIdSuffix '.nuevo'
+            versionNameSuffix '-nuevo'
+            manifestPlaceholders = [appLabel: 'Spatial Home T']
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false

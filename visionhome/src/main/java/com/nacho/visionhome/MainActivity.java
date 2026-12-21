@@ -272,7 +272,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private static String mimeOf(String p) {
         if (p.endsWith(".html")) return "text/html";
-        if (p.endsWith(".js")) return "text/javascript";
+        if (p.endsWith(".js") || p.endsWith(".mjs")) return "text/javascript";
         if (p.endsWith(".wasm")) return "application/wasm";
         if (p.endsWith(".png")) return "image/png";
         if (p.endsWith(".json")) return "application/json";
