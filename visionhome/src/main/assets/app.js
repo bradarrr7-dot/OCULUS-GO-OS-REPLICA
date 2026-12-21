@@ -18,7 +18,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('sh_' + k, String(v)); } catch (e) { /* sin almacenamiento */ } },
 };
 let qAuto = 1, qT = 0;   // escala automatica de la imagen: baja sola si los cuadros por segundo caen
-const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q2', 0.7) };
+const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q3', 0.85) };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ mensajes en pantalla
@@ -321,7 +321,7 @@ function makePillCanvas(w, h) {
   return cv;
 }
 
-const MAXANI = Math.min(2, renderer.capabilities.getMaxAnisotropy());
+const MAXANI = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 const texHQ = (cv) => { const t = new THREE.CanvasTexture(cv); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = MAXANI; return t; };
 const tex = (cv) => { const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t; };
 
@@ -417,7 +417,7 @@ function recenter() {
     ['Lente +', G.lente, 1, () => { cfg.k1 = clamp(cfg.k1 + 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Lente -', G.lente, -1, () => { cfg.k1 = clamp(cfg.k1 - 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Ojos +', G.separacion, 1, () => { cfg.sep = clamp(cfg.sep - 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
-    ['Calidad', G.calidad, 0, () => { const qs = [0.55, 0.7, 0.85, 1.0]; let i = qs.findIndex((v) => Math.abs(v - cfg.q) < 0.01); cfg.q = qs[(i + 1) % qs.length]; store.set('q2', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }],
+    ['Calidad', G.calidad, 0, () => { const qs = [0.7, 0.85, 1.0]; let i = qs.findIndex((v) => Math.abs(v - cfg.q) < 0.01); cfg.q = qs[(i + 1) % qs.length]; store.set('q3', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }],
     ['Ojos -', G.separacion, -1, () => { cfg.sep = clamp(cfg.sep + 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
   ];
   const th = CTRL_THETA * Math.PI / 180;
@@ -1036,9 +1036,9 @@ function brushIcon(c, br, x, y, w, h, col) {
   c.restore();
 }
 createWindow({
-  id: 'dibujo', cw: 800, ch: 1340, worldW: 1.0, y: 0, theta: -22, lastV: -1, dragIds: ['size', 'wheel', 'val'],
-  onOpen(w) { curMod = drawApp; ar.wantPlanes = false; drawApp.enter(); w.lastV = -1; w.dirty = true; flash('Mantené el gesto OK y mové la mano para dibujar. Caminá alrededor (6DoF)', 4500); qSaved = cfg.q; if (cfg.q > 0.65) { cfg.q = 0.65; resize(); } if (ar.wanted) arBegin(); },
-  onClose() { drawApp.exit(); curMod = null; arEnd(true); if (qSaved && cfg.q !== qSaved) { cfg.q = qSaved; resize(); } },
+  id: 'dibujo', cw: 800, ch: 1340, worldW: 1.25, y: 0, theta: -22, lastV: -1, dragIds: ['size', 'wheel', 'val'],
+  onOpen(w) { curMod = drawApp; ar.wantPlanes = false; drawApp.enter(); w.lastV = -1; w.dirty = true; flash('Mantené el gesto OK y mové la mano para dibujar. Caminá alrededor (6DoF)', 4500); if (ar.wanted) arBegin(); },
+  onClose() { drawApp.exit(); curMod = null; arEnd(true); },
   tick(w) { if (w.lastV !== drawApp.S.version) { w.lastV = drawApp.S.version; return true; } return false; },
   draw(w, now) {
     const c = w.ctx, S = drawApp.S, col = drawApp.color();
@@ -1115,11 +1115,11 @@ createWindow({
 createWindow({
   id: 'pizza', cw: 1400, ch: 470, worldW: 1.9, y: 1.0, lastV: -1,
   onOpen(w) {
-    curMod = pizzaApp; ar.wantPlanes = true; qSaved = cfg.q; if (cfg.q > 0.7) { cfg.q = 0.7; resize(); } pizzaApp.enter(); w.lastV = -1; w.dirty = true;
+    curMod = pizzaApp; ar.wantPlanes = true; pizzaApp.enter(); w.lastV = -1; w.dirty = true;
     if (ar.wanted) arBegin(); else flash('6DoF apagado: la pizzería funciona igual, sin caminar', 4000);
     flash('Mové la cabeza despacio para que ARCore detecte el piso y las paredes', 6000);
   },
-  onClose() { pizzaApp.exit(); curMod = null; ar.wantPlanes = false; arEnd(true); if (qSaved && cfg.q !== qSaved) { cfg.q = qSaved; resize(); } },
+  onClose() { pizzaApp.exit(); curMod = null; ar.wantPlanes = false; arEnd(true); },
   tick(w) { const v = pizzaApp.S.version + (ar.calibrated ? 1000 : 0) + (ar.on ? 2000 : 0) + (pizzaApp.S.planes || 0) * 10000; if (w.lastV !== v) { w.lastV = v; return true; } return false; },
   draw(w) {
     const c = w.ctx, S = pizzaApp.S, off = 'rgba(255,255,255,0.20)';
@@ -1146,14 +1146,14 @@ createWindow({
 // ---- Desarme (VR box y celular en vista explosionada, con 6DoF para caminar alrededor)
 const DSX = { x0: 70, x1: 730, y: 318 };
 createWindow({
-  id: 'desarme', cw: 800, ch: 1060, worldW: 0.95, y: 0, theta: -27, lastV: -1, dragIds: ['ex'],
+  id: 'desarme', cw: 800, ch: 1060, worldW: 1.25, y: 0, theta: -27, lastV: -1, dragIds: ['ex'],
   onOpen(w) {
     curMod = disarmApp; ar.wantPlanes = false; disarmApp.enter(); w.lastV = -1; w.dirty = true;
-    qSaved = cfg.q; if (cfg.q > 0.65) { cfg.q = 0.65; resize(); }
+   
     flash('Dos manos en OK: separalas para desarmar. Pellizcá una pieza para ver qué es', 5500);
     if (ar.wanted) arBegin();
   },
-  onClose() { disarmApp.exit(); curMod = null; arEnd(true); if (qSaved && cfg.q !== qSaved) { cfg.q = qSaved; resize(); } },
+  onClose() { disarmApp.exit(); curMod = null; arEnd(true); },
   tick(w) { if (w.lastV !== disarmApp.S.version) { w.lastV = disarmApp.S.version; return true; } return false; },
   draw(w) {
     const c = w.ctx, S = disarmApp.S, off = 'rgba(255,255,255,0.2)';
@@ -1189,7 +1189,7 @@ createWindow({
     w.dirty = true;
   },
 });
-let modIn = null, qSaved = 0;
+let modIn = null;
 
 
 // ---------------- Navegador interno (Chromium en una pantalla virtual; la imagen llega como cuadros)
@@ -1362,8 +1362,9 @@ function updateDbg(now) {
   if (now - fpsT < 1000) return;
   renderFps = Math.round(fpsFrames * 1000 / (now - fpsT)); handFps = handCount; handCount = 0; fpsFrames = 0; fpsT = now;
   if (!MONO && now > 6000 && now - qT > 3000) {
-    if (renderFps < 30 && qAuto > 0.61) { qAuto = Math.round((qAuto - 0.1) * 10) / 10; qT = now; resize(); }
-    else if (renderFps > 54 && qAuto < 1 && now - qT > 9000) { qAuto = Math.min(1, Math.round((qAuto + 0.1) * 10) / 10); qT = now; resize(); }
+    if (!curMod) { if (qAuto < 1) { qAuto = 1; qT = now; resize(); } }
+    else if (renderFps < 30 && qAuto > 0.76) { qAuto = Math.round((qAuto - 0.05) * 100) / 100; qT = now; resize(); }
+    else if (renderFps > 54 && qAuto < 1 && now - qT > 9000) { qAuto = Math.min(1, Math.round((qAuto + 0.05) * 100) / 100); qT = now; resize(); }
   }
   const c = dbgCv.getContext('2d'); c.clearRect(0, 0, 384, 48);
   if (now > 30000) { dbgMesh.visible = false; return; }
