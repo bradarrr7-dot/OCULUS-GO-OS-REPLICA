@@ -17,6 +17,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('sh_' + k); return v === null ? d : parseFloat(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('sh_' + k, String(v)); } catch (e) { /* sin almacenamiento */ } },
 };
+let qAuto = 1, qT = 0;   // escala automatica de la imagen: baja sola si los cuadros por segundo caen
 const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q2', 0.7) };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -104,7 +105,7 @@ function resize() {
   renderer.setPixelRatio(1);
   renderer.setSize(W, H, false);
   const halfW = MONO ? W : Math.floor(W / 2);
-  const sc = MONO ? 1 : cfg.q;
+  const sc = MONO ? 1 : cfg.q * qAuto;
   rtW = Math.round(halfW * sc); rtH = Math.round(H * sc);
   eyeAsp = rtW / rtH;
   for (const c of [eyeCams[0], eyeCams[1], centerCam]) { c.aspect = eyeAsp; c.updateProjectionMatrix(); }
@@ -117,7 +118,7 @@ function resize() {
   for (const r of rts) if (r) r.dispose();
   if (!MONO) {
     for (let i = 0; i < 2; i++) {
-      rts[i] = new THREE.WebGLRenderTarget(rtW, rtH, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false });
+      rts[i] = new THREE.WebGLRenderTarget(rtW, rtH, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false });
       post[i].material.uniforms.tEye.value = rts[i].texture;
       post[i].material.uniforms.uAsp.value = halfW / H;
     }
@@ -1360,6 +1361,10 @@ function updateDbg(now) {
   fpsFrames++;
   if (now - fpsT < 1000) return;
   renderFps = Math.round(fpsFrames * 1000 / (now - fpsT)); handFps = handCount; handCount = 0; fpsFrames = 0; fpsT = now;
+  if (!MONO && now > 6000 && now - qT > 3000) {
+    if (renderFps < 30 && qAuto > 0.61) { qAuto = Math.round((qAuto - 0.1) * 10) / 10; qT = now; resize(); }
+    else if (renderFps > 54 && qAuto < 1 && now - qT > 9000) { qAuto = Math.min(1, Math.round((qAuto + 0.1) * 10) / 10); qT = now; resize(); }
+  }
   const c = dbgCv.getContext('2d'); c.clearRect(0, 0, 384, 48);
   if (now > 30000) { dbgMesh.visible = false; return; }
   c.font = '600 24px system-ui, Roboto, sans-serif'; c.fillStyle = 'rgba(255,255,255,0.85)'; c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -1482,14 +1487,24 @@ async function startHands() {
     hands.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
     hands.onResults(onHands);
     await hands.initialize();
-    let lastSend = 0;
+    // la deteccion corre en el hilo principal y frena el dibujo: se espacia segun lo que tarda y se reduce la imagen que se le manda
+    const sm = document.createElement('canvas'), sx = sm.getContext('2d');
+    let lastSend = 0, ema = 40;
     const loop = async () => {
-      const wait = (ar.on ? 70 : 40) - (performance.now() - lastSend);
+      const now0 = performance.now(), idle = now0 - hand.t > 1500;
+      const gap = Math.max(idle ? 150 : 45, ema * 2.2) + (ar.on ? 20 : 0);
+      const wait = gap - (now0 - lastSend);
       if (wait > 0) { setTimeout(loop, wait); return; }
-      lastSend = performance.now();
-      const srcOk = ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth);
+      lastSend = now0;
+      const src = ar.on ? arCv : video, srcOk = ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth);
       if (srcOk) {
-        try { await hands.send({ image: ar.on ? arCv : video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
+        try {
+          const sw = ar.on ? arCv.width : video.videoWidth, sh = ar.on ? arCv.height : video.videoHeight;
+          if (sm.width !== 320 || sm.height !== Math.round(320 * sh / sw)) { sm.width = 320; sm.height = Math.round(320 * sh / sw); }
+          sx.drawImage(src, 0, 0, sm.width, sm.height);
+          await hands.send({ image: sm });
+          ema = ema * 0.8 + (performance.now() - now0) * 0.2;
+        } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
       }
       setTimeout(loop, 0);
     };
@@ -1566,7 +1581,7 @@ function updateInteraction(dt, now) {
   const ww = winState.cur;
   const duo = live && hand.duoOn && (NATIVE || !mouse.active);
   if (duo) { pinch = false; if (cur.vis) cur.pinchT = 0; }
-  if (duo && ww && curMod !== pizzaApp) {
+  if (duo && ww && !curMod) {
     if (!duoPrev) { duoD0 = hand.duoDist; duoS0 = ww.us || 1; }
     const k = clamp(hand.duoDist / Math.max(1e-3, duoD0), 0.25, 4);
     const target = clamp(duoS0 * k, 0.55, 2.2);

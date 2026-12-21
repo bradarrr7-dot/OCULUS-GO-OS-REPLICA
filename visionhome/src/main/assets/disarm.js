@@ -224,7 +224,7 @@ export function createDisarm(env) {
     }
     // dos manos (gesto OK): separar = desarmar, juntar = armar
     if (inp.duo) {
-      if (lastDuo >= 0) { const d = (inp.duoDist - lastDuo) * 3.2; if (d) setE(S.e + d); }
+      if (lastDuo >= 0) { const d = (inp.duoDist - lastDuo) * 4.2; if (d) setE(S.e + d); }
       lastDuo = inp.duoDist; dragging = false;
     } else lastDuo = -1;
 
