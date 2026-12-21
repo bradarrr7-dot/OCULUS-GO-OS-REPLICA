@@ -17,7 +17,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('sh_' + k); return v === null ? d : parseFloat(v); } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('sh_' + k, String(v)); } catch (e) { /* sin almacenamiento */ } },
 };
-const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q', 0.8) };
+const cfg = { k1: store.get('k1', 0.20), sep: store.get('sep', 0.0), q: store.get('q2', 0.7) };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // ------------------------------------------------------------------ mensajes en pantalla
@@ -110,7 +110,7 @@ function resize() {
   for (const c of [eyeCams[0], eyeCams[1], centerCam]) { c.aspect = eyeAsp; c.updateProjectionMatrix(); }
   overlayCam.left = -eyeAsp; overlayCam.right = eyeAsp; overlayCam.updateProjectionMatrix();
   bgMat.uniforms.uEyeAsp.value = eyeAsp;
-  handCv.width = Math.round(512 * eyeAsp); handCv.height = 512;
+  handCv.width = Math.round(256 * eyeAsp); handCv.height = 256;
   if (handTex) handTex.dispose();
   handTex = new THREE.CanvasTexture(handCv); handTex.minFilter = THREE.LinearFilter; handTex.generateMipmaps = false;
   handMat.map = handTex; handMat.needsUpdate = true; handMesh.scale.x = eyeAsp; handDrawn = false; handMesh.visible = false;
@@ -320,7 +320,7 @@ function makePillCanvas(w, h) {
   return cv;
 }
 
-const MAXANI = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const MAXANI = Math.min(2, renderer.capabilities.getMaxAnisotropy());
 const texHQ = (cv) => { const t = new THREE.CanvasTexture(cv); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = MAXANI; return t; };
 const tex = (cv) => { const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t; };
 
@@ -416,7 +416,7 @@ function recenter() {
     ['Lente +', G.lente, 1, () => { cfg.k1 = clamp(cfg.k1 + 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Lente -', G.lente, -1, () => { cfg.k1 = clamp(cfg.k1 - 0.03, 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); flash('Lente: ' + cfg.k1.toFixed(2)); }],
     ['Ojos +', G.separacion, 1, () => { cfg.sep = clamp(cfg.sep - 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
-    ['Calidad', G.calidad, 0, () => { const qs = [0.7, 0.8, 0.9, 1.0]; let i = qs.findIndex((v) => Math.abs(v - cfg.q) < 0.01); cfg.q = qs[(i + 1) % qs.length]; store.set('q', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }],
+    ['Calidad', G.calidad, 0, () => { const qs = [0.55, 0.7, 0.85, 1.0]; let i = qs.findIndex((v) => Math.abs(v - cfg.q) < 0.01); cfg.q = qs[(i + 1) % qs.length]; store.set('q2', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); }],
     ['Ojos -', G.separacion, -1, () => { cfg.sep = clamp(cfg.sep + 0.01, -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); flash('Separación: ' + (-cfg.sep * 100).toFixed(0)); }],
   ];
   const th = CTRL_THETA * Math.PI / 180;
@@ -906,7 +906,6 @@ function drawAr(bmp, rot) {
   bgMat.uniforms.tVideo.value = arTex; bgMat.uniforms.uVidAsp.value = cw / ch;
   if (!ar.ready) { ar.ready = true; camReady = true; }
 }
-const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function arPose(p) {
   if (!ar.on) return;
   const qa = new THREE.Quaternion(p[3], p[4], p[5], p[6]);
@@ -1318,29 +1317,22 @@ function boneW(a, b, size) {
   const k = (a - 1) % 4;                                      // 0 base, 1, 2 punta
   return size * (0.19 - 0.015 * k);
 }
-const shapeCv = document.createElement('canvas'), ringCv = document.createElement('canvas');
 function strokeShape(c, pts, size, extra) {
   c.lineCap = 'round'; c.lineJoin = 'round';
   for (const [a, b] of BONES) { c.lineWidth = boneW(a, b, size) + extra; c.beginPath(); c.moveTo(pts[a].x, pts[a].y); c.lineTo(pts[b].x, pts[b].y); c.stroke(); }
   c.beginPath(); PALM.forEach((i, k) => (k ? c.lineTo(pts[i].x, pts[i].y) : c.moveTo(pts[i].x, pts[i].y))); c.closePath();
   c.lineWidth = size * 0.16 + extra; c.stroke(); c.fill();
 }
-// Estilo Quest: se ve tu mano real, con un contorno claro alrededor y un velo gris suave por dentro
+// Estilo Quest: contorno claro con velo gris por dentro, en un solo lienzo chico (3 pasadas, sin copiar lienzos)
 function drawOneHand(S, lit, c) {
   const cw = handCv.width, ch = handCv.height;
   const pts = S.map((q) => { const n = handToNdc(q.x, q.y); return { x: (n.x * 0.5 + 0.5) * cw, y: (0.5 - n.y * 0.5) * ch }; });
-  const size = Math.max(8, Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y));
-  const t = Math.max(2.5, size * 0.035);
-  const sc = shapeCv.getContext('2d'), rc = ringCv.getContext('2d');
-  // forma llena
-  sc.clearRect(0, 0, cw, ch); sc.strokeStyle = sc.fillStyle = 'rgb(70,72,80)'; strokeShape(sc, pts, size, 0);
-  // anillo: forma ensanchada menos la forma
-  rc.globalCompositeOperation = 'source-over'; rc.clearRect(0, 0, cw, ch); rc.strokeStyle = rc.fillStyle = 'rgb(255,255,255)'; strokeShape(rc, pts, size, t * 2);
-  rc.globalCompositeOperation = 'destination-out'; rc.strokeStyle = rc.fillStyle = 'rgb(0,0,0)'; strokeShape(rc, pts, size, 0);
-  c.globalAlpha = 0.28; c.drawImage(shapeCv, 0, 0);
-  c.globalAlpha = 0.95; c.drawImage(ringCv, 0, 0);
-  c.globalAlpha = 1;
-  if (lit) {   // al apretar, se iluminan las puntas del pulgar y el indice
+  const size = Math.max(6, Math.hypot(pts[0].x - pts[9].x, pts[0].y - pts[9].y));
+  const t = Math.max(1.5, size * 0.035);
+  c.globalCompositeOperation = 'source-over'; c.strokeStyle = c.fillStyle = 'rgba(255,255,255,0.95)'; strokeShape(c, pts, size, t * 2);
+  c.globalCompositeOperation = 'destination-out'; c.strokeStyle = c.fillStyle = '#000'; strokeShape(c, pts, size, 0);
+  c.globalCompositeOperation = 'source-over'; c.strokeStyle = c.fillStyle = 'rgba(70,72,80,0.28)'; strokeShape(c, pts, size, 0);
+  if (lit) {
     c.fillStyle = 'rgba(255,255,255,0.9)';
     for (const i of [4, 8]) { c.beginPath(); c.arc(pts[i].x, pts[i].y, size * 0.06, 0, TAU); c.fill(); }
   }
@@ -1348,7 +1340,6 @@ function drawOneHand(S, lit, c) {
 function drawHand() {
   const cw = handCv.width, ch = handCv.height, c = handCv.getContext('2d');
   c.clearRect(0, 0, cw, ch);
-  if (shapeCv.width !== cw || shapeCv.height !== ch) { shapeCv.width = ringCv.width = cw; shapeCv.height = ringCv.height = ch; }
   hand.SS.forEach((S, k) => drawOneHand(S, hand.pinch || (hand.lit && hand.lit[k]), c));
   handTex.needsUpdate = true;
   handMesh.visible = true; handDrawn = true;
@@ -1493,7 +1484,7 @@ async function startHands() {
     await hands.initialize();
     let lastSend = 0;
     const loop = async () => {
-      const wait = (ar.on ? 75 : 55) - (performance.now() - lastSend);
+      const wait = (ar.on ? 70 : 40) - (performance.now() - lastSend);
       if (wait > 0) { setTimeout(loop, wait); return; }
       lastSend = performance.now();
       const srcOk = ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth);

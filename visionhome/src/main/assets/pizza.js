@@ -38,8 +38,8 @@ function newPizza() {
   p.inCells = []; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { const u = (i + 0.5) / 10 - 1, v = (j + 0.5) / 10 - 1; if (Math.hypot(u, v) < 0.86) p.inCells.push(j * 20 + i); }
   p.tex = new THREE.CanvasTexture(p.comp); p.tex.minFilter = THREE.LinearFilter; p.tex.generateMipmaps = false;
   const g = new THREE.Group(); p.group = g;
-  p.body = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16), M(0xeacf98)); g.add(p.body);
-  p.disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshLambertMaterial({ map: p.tex })); p.disc.rotation.x = -Math.PI / 2; p.disc.visible = false; g.add(p.disc);
+  p.body = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), M(0xeacf98)); g.add(p.body);
+  p.disc = new THREE.Mesh(new THREE.CircleGeometry(1, 28), new THREE.MeshLambertMaterial({ map: p.tex })); p.disc.rotation.x = -Math.PI / 2; p.disc.visible = false; g.add(p.disc);
   p.proxy = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.16, 16), new THREE.MeshBasicMaterial({ visible: false })); p.proxy.position.y = 0.05; p.proxy.userData.pick = 'dough'; g.add(p.proxy);
   shape(p); recomp(p);
   return p;
@@ -101,7 +101,7 @@ export function createPizza(env) {
   const addPick = (parent, id, geo, pos, rot) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ visible: false })); m.position.set(pos[0], pos[1], pos[2]); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); m.userData.pick = id; parent.add(m); pickables.push(m); return m; };
   const wood = M(0x9a6a3a), woodD = M(0x6e4a28), steel = M(0xb9bec6), white = M(0xf2f2f2);
   const box = (g, w, h, d, mat, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
-  const cyl = (g, r, h, mat, x, y, z, seg) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg || 20), mat); m.position.set(x, y, z); g.add(m); return m; };
+  const cyl = (g, r, h, mat, x, y, z, seg) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg || 12), mat); m.position.set(x, y, z); g.add(m); return m; };
 
   // mesa
   box(tableG, 2.0, 0.05, 0.9, wood, 0, TOP - 0.025, 0);
@@ -121,7 +121,7 @@ export function createPizza(env) {
     addPick(tableG, 'pep', new THREE.CylinderGeometry(0.14, 0.14, 0.12, 8), [SP.pep[0], TOP + 0.06, SP.pep[1]]);
     // albahaca
     cyl(tableG, 0.14, 0.012, white, SP.bas[0], TOP + 0.006, SP.bas[1], 24);
-    for (let i = 0; i < 9; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), M(0x2f9a3a)); l.scale.set(0.05, 0.006, 0.03); l.position.set(SP.bas[0] + rnd(-0.07, 0.07), TOP + 0.017 + i * 0.004, SP.bas[1] + rnd(-0.06, 0.06)); l.rotation.y = rnd(0, 3); tableG.add(l); }
+    for (let i = 0; i < 9; i++) { const l = new THREE.Mesh(new THREE.SphereGeometry(1, 7, 4), M(0x2f9a3a)); l.scale.set(0.05, 0.006, 0.03); l.position.set(SP.bas[0] + rnd(-0.07, 0.07), TOP + 0.017 + i * 0.004, SP.bas[1] + rnd(-0.06, 0.06)); l.rotation.y = rnd(0, 3); tableG.add(l); }
     addPick(tableG, 'bas', new THREE.CylinderGeometry(0.14, 0.14, 0.12, 8), [SP.bas[0], TOP + 0.06, SP.bas[1]]);
     addPick(tableG, 'table', new THREE.BoxGeometry(2.0, 0.12, 0.9), [0, TOP - 0.02, 0]);
   }
@@ -136,11 +136,11 @@ export function createPizza(env) {
   const grater = new THREE.Group(); { box(grater, 0.12, 0.2, 0.012, steel, 0, 0, 0).rotation.x = -0.35; const gt = box(grater, 0.12, 0.012, 0.07, woodD, 0, -0.1, 0.03); void gt; } grater.visible = false; group.add(grater);
   const cheeseH = box(group, 0.14, 0.07, 0.1, M(0xf3d36b), 0, 0, 0); cheeseH.visible = false;
   const slice = cyl(group, 0.04, 0.006, M(0xb3322a), 0, 0, 0, 16); slice.visible = false;
-  const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), M(0x2f9a3a)); leaf.scale.set(0.055, 0.006, 0.033); leaf.visible = false; group.add(leaf);
+  const leaf = new THREE.Mesh(new THREE.SphereGeometry(1, 7, 4), M(0x2f9a3a)); leaf.scale.set(0.055, 0.006, 0.033); leaf.visible = false; group.add(leaf);
 
   // horno
   box(ovenG, 1.1, 1.0, 0.8, M(0x8a3b2a), 0, 0.5, 0); box(ovenG, 1.16, 0.08, 0.86, M(0x5b2a20), 0, 1.03, 0);
-  { const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.1, 20, 1, false, 0, Math.PI), M(0x7a3326)); dome.rotation.z = Math.PI / 2; dome.rotation.y = 0; dome.position.set(0, 1.07, 0); dome.rotation.x = 0; ovenG.add(dome); }
+  { const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.1, 12, 1, false, 0, Math.PI), M(0x7a3326)); dome.rotation.z = Math.PI / 2; dome.rotation.y = 0; dome.position.set(0, 1.07, 0); dome.rotation.x = 0; ovenG.add(dome); }
   cyl(ovenG, 0.07, 0.4, M(0x444444), 0.35, 1.5, -0.1, 12);
   box(ovenG, 0.78, 0.36, 0.02, M(0x161616), 0, 0.55, 0.405);
   const glow = box(ovenG, 0.7, 0.3, 0.02, new THREE.MeshBasicMaterial({ color: 0x331a0a }), 0, 0.55, 0.412);
@@ -158,9 +158,9 @@ export function createPizza(env) {
   void winPanel;
   const cust = { g: new THREE.Group(), base: 0, state: 'out', t: 0 };
   {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 0.45, 14), M(0x3a7bd5)); body.position.y = 0.22; cust.g.add(body); cust.body = body;
-    cust.head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), M(0xf0c8a0)); cust.head.position.y = 0.58; cust.g.add(cust.head);
-    cust.hair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 8, 0, 6.3, 0, 1.4), M(0x4a2c18)); cust.hair.position.y = 0.6; cust.g.add(cust.hair);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, 0.45, 10), M(0x3a7bd5)); body.position.y = 0.22; cust.g.add(body); cust.body = body;
+    cust.head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), M(0xf0c8a0)); cust.head.position.y = 0.58; cust.g.add(cust.head);
+    cust.hair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 5, 0, 6.3, 0, 1.4), M(0x4a2c18)); cust.hair.position.y = 0.6; cust.g.add(cust.hair);
     [-0.05, 0.05].forEach((x) => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), M(0x111111)); e.position.set(x, 0.6, 0.125); cust.g.add(e); });
     cust.mouth = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.008, 6, 12, Math.PI), M(0x7a2020)); cust.mouth.position.set(0, 0.54, 0.13); cust.mouth.rotation.z = Math.PI; cust.g.add(cust.mouth);
     cust.g.position.set(0, -0.52, 0.12); cust.g.scale.setScalar(0.001); winG.add(cust.g);
@@ -233,6 +233,7 @@ export function createPizza(env) {
   // ---------------- juego
   let tp = null, palaPizza = null, tablePos = new THREE.Vector3(), prevPinch = false, lastDuo = -1, rub = { acc: 0, prev: new THREE.Vector3(), has: false };
   const flying = [], shreds = [], fading = [];
+  const shredGeo = new THREE.BoxGeometry(0.014, 0.004, 0.006), shredMat = M(0xfbe48a);
   let nextCust = 0, custMood = '', graterPos = new THREE.Vector3(), cheesePos = new THREE.Vector3(), lastGrate = 0, holdSince = 0;
   const wp = (g, local) => g.localToWorld(local.clone());
   function palaRest() {
@@ -387,7 +388,7 @@ export function createPizza(env) {
     for (const pz of [palaPizza, oven.pizza]) if (pz && pz.dirty) recomp(pz);
     // horno
     if (oven.pizza && !oven.done) {
-      oven.t += dt; oven.pizza.baked = Math.min(1, oven.t / BAKE_S); oven.pizza.dirty = true; glow.material.color.setHex(0xff6a1a);
+      oven.t += dt; { const b0 = Math.floor(oven.pizza.baked * 20); oven.pizza.baked = Math.min(1, oven.t / BAKE_S); if (Math.floor(oven.pizza.baked * 20) !== b0) oven.pizza.dirty = true; } glow.material.color.setHex(0xff6a1a);
       if (oven.t >= BAKE_S) { oven.done = true; oven.pizza.baked = 1; sfx.ding(); flash('¡Pizza lista! Sacala con la pala', 4000); bump(); }
     } else if (!oven.pizza) glow.material.color.setHex(0x331a0a);
     else glow.material.color.setHex(0xff9a3a);
@@ -440,7 +441,7 @@ export function createPizza(env) {
           const mv = rel.distanceTo(rub.prev);
           if (mv < 0.35) { rub.acc += mv; while (rub.acc > 0.06) {
             rub.acc -= 0.06;
-            for (let i = 0; i < 2; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.004, 0.006), M(0xfbe48a)); s.position.copy(graterPos).add(new THREE.Vector3(rnd(-0.1, 0.1), -0.1, rnd(-0.09, 0.09))); s.userData.v = new THREE.Vector3(rnd(-0.03, 0.03), 0, rnd(-0.03, 0.03)); group.add(s); shreds.push(s); }
+            for (let i = 0; i < 2; i++) { const s = new THREE.Mesh(shredGeo, shredMat); s.position.copy(graterPos).add(new THREE.Vector3(rnd(-0.1, 0.1), -0.1, rnd(-0.09, 0.09))); s.userData.v = new THREE.Vector3(rnd(-0.03, 0.03), 0, rnd(-0.03, 0.03)); group.add(s); shreds.push(s); }
             if (now - lastGrate > 90) { lastGrate = now; sfx.grate(); }
           } }
         }
@@ -455,7 +456,7 @@ export function createPizza(env) {
           const l = localOnDough(tp, s.position);
           if (Math.hypot(l.x, l.z) < R_FLAT * 0.93) { paintCheese(tp, l.x, l.z); if (tp.stage === 2 && tp.cheeseCov >= CHEESE_NEED) { tp.stage = 3; sfx.good(); hint('¡Queso listo! Agregá ingredientes o agarrá la pala'); bump(); } }
         }
-        group.remove(s); s.geometry.dispose(); shreds.splice(i, 1);
+        group.remove(s); shreds.splice(i, 1);
       }
     }
     // la pala vacia o con pizza sigue a la mano; sin sujetar vuelve a su lugar

@@ -14,7 +14,7 @@ function rrShape(w, h, r) {
   return s;
 }
 function extr(shape, depth) {
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 6 });
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 3 });
   g.translate(0, 0, -depth / 2);
   return g;
 }
@@ -34,7 +34,7 @@ function mesh(geo, color, o = {}) {
   if (o.scl) m.scale.set(...o.scl);
   return m;
 }
-const cylZ = (r1, r2, len, seg = 20, open = false) => { const g = new THREE.CylinderGeometry(r1, r2, len, seg, 1, open); g.rotateX(Math.PI / 2); return g; };
+const cylZ = (r1, r2, len, seg = 12, open = false) => { const g = new THREE.CylinderGeometry(r1, r2, len, seg, 1, open); g.rotateX(Math.PI / 2); return g; };
 const boxG = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
 function screenTexture() {
@@ -56,8 +56,7 @@ export function createDisarm(env) {
   const group = new THREE.Group(); group.visible = false; scene.add(group);
   group.add(new THREE.HemisphereLight(0xffffff, 0x8a94aa, 2.2));
   const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(1.5, 3, 2); group.add(sun);
-  const sun2 = new THREE.DirectionalLight(0x9fb8ff, 0.7); sun2.position.set(-2, -1, -2); group.add(sun2);
-
+  
   const model = new THREE.Group(); group.add(model);              // gira con la mano
   const content = new THREE.Group(); model.add(content);          // se re-centra segun la vista
   const boxRoot = new THREE.Group(); content.add(boxRoot);
@@ -97,12 +96,12 @@ export function createDisarm(env) {
     const nm = sd < 0 ? 'izquierdo' : 'derecho';
     add(boxRoot, 'VR box', 'Portalentes ' + nm, 'Anillo que sostiene el lente en su lugar y lo mantiene centrado frente al ojo.',
       V(sd * 0.032, 0, 0.004), V(sd * 0.03, 0, 0.10), (g) => {
-        g.add(mesh(new THREE.TorusGeometry(0.03, 0.005, 8, 24), 0x15171c, { sh: 80 }));
-        g.add(mesh(cylZ(0.034, 0.034, 0.014, 20, true), 0x22252d, { dbl: true }));
+        g.add(mesh(new THREE.TorusGeometry(0.03, 0.005, 6, 16), 0x15171c, { sh: 80 }));
+        g.add(mesh(cylZ(0.034, 0.034, 0.014, 14, true), 0x22252d, { dbl: true }));
       });
     add(boxRoot, 'VR box', 'Lente ' + nm, 'Lente convexo (de aumento). La pantalla está a pocos centímetros de tu ojo, y el lente la enfoca para que la veas nítida y grande.',
       V(sd * 0.032, 0, 0.004), V(sd * 0.045, 0, 0.20), (g) => {
-        g.add(mesh(new THREE.SphereGeometry(0.028, 20, 12), 0x9cd8ff, { op: 0.5, sh: 140, spec: 0xffffff, scl: [1, 1, 0.22] }));
+        g.add(mesh(new THREE.SphereGeometry(0.028, 14, 8), 0x9cd8ff, { op: 0.5, sh: 140, spec: 0xffffff, scl: [1, 1, 0.22] }));
       });
   }
   add(boxRoot, 'VR box', 'Espuma facial', 'Se apoya en tu cara: da comodidad, tapa la luz que entra y tiene un hueco para la nariz.',
@@ -114,9 +113,9 @@ export function createDisarm(env) {
   add(boxRoot, 'VR box', 'Correa elástica', 'Sujeta el visor a tu cabeza. Una banda rodea la nuca y otra pasa por arriba.',
     V(0, 0, 0), V(0, 0, 0.58), (g) => {
       const around = new THREE.CatmullRomCurve3([V(-0.095, 0, 0.04), V(-0.097, 0, 0.1), V(-0.088, 0, 0.2), V(-0.045, 0, 0.27), V(0, 0, 0.285), V(0.045, 0, 0.27), V(0.088, 0, 0.2), V(0.097, 0, 0.1), V(0.095, 0, 0.04)]);
-      g.add(mesh(new THREE.TubeGeometry(around, 40, 0.011, 6, false), 0x2c3038, { scl: [1, 0.4, 1], sh: 15 }));
+      g.add(mesh(new THREE.TubeGeometry(around, 20, 0.011, 4, false), 0x2c3038, { scl: [1, 0.4, 1], sh: 15 }));
       const over = new THREE.CatmullRomCurve3([V(0, 0.0475, 0.04), V(0, 0.075, 0.1), V(0, 0.09, 0.17), V(0, 0.085, 0.24), V(0, 0.04, 0.28)]);
-      g.add(mesh(new THREE.TubeGeometry(over, 24, 0.011, 6, false), 0xff8a3d, { scl: [0.4, 1, 1], sh: 15 }));
+      g.add(mesh(new THREE.TubeGeometry(over, 12, 0.011, 4, false), 0xff8a3d, { scl: [0.4, 1, 1], sh: 15 }));
     });
   add(boxRoot, 'VR box', 'Hebillas de la correa', 'Unen los extremos de la correa al cuerpo del visor y permiten ajustar el largo.',
     V(0, 0, 0.045), V(0, 0, 0.42), (g) => {
@@ -131,8 +130,8 @@ export function createDisarm(env) {
     V(-0.062, 0.022, -0.0058), V(-0.03, 0.045, -0.34), (g) => {
       g.add(mesh(extr(rrShape(0.032, 0.032, 0.006), 0.002), 0x15171c));
       for (const [lx, ly] of [[-0.007, 0.007], [0.007, 0.007], [0, -0.008]]) {
-        g.add(mesh(cylZ(0.0058, 0.0058, 0.003, 16), 0x6b7280, { pos: [lx, ly, -0.002], sh: 100 }));
-        g.add(mesh(cylZ(0.0036, 0.0036, 0.0032, 14), 0x2a6fdb, { pos: [lx, ly, -0.002], sh: 140, spec: 0xffffff }));
+        g.add(mesh(cylZ(0.0058, 0.0058, 0.003, 10), 0x6b7280, { pos: [lx, ly, -0.002], sh: 100 }));
+        g.add(mesh(cylZ(0.0036, 0.0036, 0.0032, 8), 0x2a6fdb, { pos: [lx, ly, -0.002], sh: 140, spec: 0xffffff }));
       }
     });
   add(phoneRoot, 'Celular', 'Batería', 'Guarda la energía del celular. Con pantalla, cámara y procesador trabajando a la vez se gasta rápido.',
@@ -155,7 +154,7 @@ export function createDisarm(env) {
   add(phoneRoot, 'Celular', 'Altavoz', 'Reproduce el sonido de las apps.',
     V(0.07, 0.028, -0.003), V(0.05, 0.075, -0.10), (g) => { g.add(mesh(boxG(0.022, 0.009, 0.005), 0x1b1d23)); g.add(mesh(boxG(0.018, 0.005, 0.0012), 0x555a66, { pos: [0, 0, 0.0027] })); });
   add(phoneRoot, 'Celular', 'Motor de vibración', 'Pequeño motor con una pesa descentrada: al girar hace vibrar el celular.',
-    V(0.07, -0.026, -0.003), V(0.05, -0.085, -0.10), (g) => { g.add(mesh(cylZ(0.0065, 0.0065, 0.004, 16), 0x9ca3af, { sh: 100 })); });
+    V(0.07, -0.026, -0.003), V(0.05, -0.085, -0.10), (g) => { g.add(mesh(cylZ(0.0065, 0.0065, 0.004, 10), 0x9ca3af, { sh: 100 })); });
   add(phoneRoot, 'Celular', 'Puerto de carga', 'Entrada del cable para cargar el celular y pasar datos.',
     V(0.0755, 0, -0.003), V(0.10, 0, -0.12), (g) => { g.add(mesh(boxG(0.008, 0.012, 0.004), 0xc4c9d2, { sh: 100 })); g.add(mesh(boxG(0.0085, 0.008, 0.002), 0x111216)); });
   add(phoneRoot, 'Celular', 'Marco interno', 'Esqueleto rígido de metal o plástico duro. Sostiene las piezas y le da resistencia al celular.',
