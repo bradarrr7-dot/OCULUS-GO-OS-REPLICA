@@ -1,5 +1,7 @@
 import * as THREE from './lib/three.module.min.js';
-import { createGame, SHAPES, COLOR_HEX } from './game.js';
+import { createDraw, BRUSHES, PER_PAGE, hsv } from './draw.js';
+import { createShooter } from './shooter.js';
+import { createPizza } from './pizza.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -130,10 +132,21 @@ function rr(c, x, y, w, h, r) {
 }
 const WHITE = '#fff';
 const G = {
-  mundo(c) {
-    c.fillStyle = WHITE; c.beginPath(); c.moveTo(128, 52); c.lineTo(196, 90); c.lineTo(128, 128); c.lineTo(60, 90); c.closePath(); c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.72)'; c.beginPath(); c.moveTo(60, 98); c.lineTo(124, 136); c.lineTo(124, 206); c.lineTo(60, 168); c.closePath(); c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.5)'; c.beginPath(); c.moveTo(196, 98); c.lineTo(132, 136); c.lineTo(132, 206); c.lineTo(196, 168); c.closePath(); c.fill();
+  dibujo(c) {
+    c.save(); c.translate(128, 128); c.rotate(0.78); c.fillStyle = WHITE; rr(c, -20, -78, 40, 112, 8); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.6)'; rr(c, -20, -78, 40, 24, 8); c.fill();
+    c.fillStyle = WHITE; c.beginPath(); c.moveTo(-20, 38); c.lineTo(20, 38); c.lineTo(0, 78); c.closePath(); c.fill(); c.restore();
+    c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(44, 190); c.bezierCurveTo(70, 150, 96, 220, 124, 186); c.stroke();
+  },
+  tiro(c) {
+    c.strokeStyle = WHITE; c.lineWidth = 11; c.beginPath(); c.arc(128, 128, 74, 0, TAU); c.stroke();
+    c.lineWidth = 9; c.beginPath(); c.arc(128, 128, 42, 0, TAU); c.stroke();
+    c.fillStyle = WHITE; c.beginPath(); c.arc(128, 128, 14, 0, TAU); c.fill();
+    c.lineWidth = 8; c.lineCap = 'round'; c.beginPath(); c.moveTo(128, 30); c.lineTo(128, 62); c.moveTo(128, 194); c.lineTo(128, 226); c.moveTo(30, 128); c.lineTo(62, 128); c.moveTo(194, 128); c.lineTo(226, 128); c.stroke();
+  },
+  pizza(c) {
+    c.fillStyle = WHITE; c.beginPath(); c.moveTo(128, 206); c.lineTo(62, 76); c.arc(128, 76, 66, Math.PI, Math.PI * 2, false); c.closePath(); c.fill();
+    c.fillStyle = '#e0451f'; c.beginPath(); c.arc(106, 100, 11, 0, TAU); c.fill(); c.beginPath(); c.arc(148, 108, 11, 0, TAU); c.fill(); c.beginPath(); c.arc(128, 150, 11, 0, TAU); c.fill();
   },
   camara(c) {
     c.fillStyle = WHITE;
@@ -347,7 +360,7 @@ function addButton(o) {
 
 const appButtons = [], pageDots = [];
 const APP_WIN = {
-  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Mundo: () => wins.mundo,
+  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, 'Cámara': () => wins.camara, Dibujo: () => wins.dibujo, Tiro: () => wins.tiro, 'Pizzería': () => wins.pizza,
   YouTube: () => webApp('YouTube', 'https://m.youtube.com'), TikTok: () => webApp('TikTok', 'https://www.tiktok.com'),
   Netflix: () => webApp('Netflix', 'https://www.netflix.com'), Google: () => webApp('Google', 'https://www.google.com'),
 };
@@ -355,16 +368,18 @@ const APPS = [
   // fila 1 (4), fila 2 (3): panal curvo
   ['YouTube', '#ff5a5a', '#c4121a', G.youtube], ['TikTok', '#2a2a30', '#050507', G.tiktok],
   ['Netflix', '#3a3a40', '#0c0c0e', G.netflix], ['Reloj', '#34343a', '#0c0c0e', G.reloj],
-  ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google], ['Mundo', '#62d26f', '#0f7a3a', G.mundo],
+  ['Calculadora', '#ffb347', '#e07a00', G.calculadora], ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Cámara', '#8e949e', '#3a3f48', G.camara], ['Google', '#ffffff', '#dfe3ea', G.google],
+  ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo], ['Tiro', '#ff6b6b', '#8e1212', G.tiro], ['Pizzería', '#ffcf5a', '#e2461f', G.pizza],
 ];
 const ROWS = [
-  { y: 0.7, thetas: [-16, 0, 16] },
-  { y: 0, thetas: [-16, 0, 16] },
-  { y: -0.7, thetas: [-16, 0, 16] },
+  { y: 0.7, thetas: [-24, -8, 8, 24] },
+  { y: 0, thetas: [-24, -8, 8, 24] },
+  { y: -0.7, thetas: [-24, -8, 8, 24] },
 ];
 {
   let k = 0;
   for (const row of ROWS) for (const th of row.thetas) {
+    if (k >= APPS.length) break;
     const a = APPS[k++];
     const ab = addButton({ label: a[0], c1: a[1], c2: a[2], glyph: a[3], theta: th, y: row.y, size: 0.52,
       onPress: () => { if (APP_WIN[a[0]]) openApp(APP_WIN[a[0]]()); else flash(a[0] + ' (aún sin conectar)'); } });
@@ -428,7 +443,9 @@ function createWindow(def) {
   const worldH = def.worldW * def.ch / def.cw;
   const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(def.worldW, worldH), mat);
-  mesh.position.set(0, def.y || 0, -(R - 0.12)); mesh.renderOrder = 5; mesh.visible = false; root.add(mesh);
+  if (def.theta != null) { const th = def.theta * Math.PI / 180; mesh.position.set((R - 0.12) * Math.sin(th), def.y || 0, -(R - 0.12) * Math.cos(th)); mesh.rotation.y = -th; }
+  else mesh.position.set(0, def.y || 0, -(R - 0.12));
+  mesh.renderOrder = 5; mesh.visible = false; root.add(mesh);
   const w = Object.assign({ cv, ctx: cv.getContext('2d'), tex: t, mesh, mat, worldH, regions: [], hover: null, press: null, dirty: true, anim: 0, open: false, scroll: 0, scrollV: 0, scrollMax: 0 }, def);
   wins[def.id] = w;
   return w;
@@ -875,11 +892,11 @@ async function takeShot(w) {
 
 
 // ---------------- 6DoF con ARCore: la camara pasa a ARCore y de ahi llegan las imagenes y tu posicion
-const ar = { on: false, wanted: true, ready: false, status: '', seq: 0, tok: 0, calibrated: false, yawAcc: [], p0: null, yaw: 0, startT: 0, tx: 0, ty: 0, tz: 0, sx: 0, sy: 0, sz: 0 };
+const ar = { on: false, wanted: true, wantPlanes: false, planes: [], ready: false, status: '', seq: 0, tok: 0, calibrated: false, yawAcc: [], p0: null, yaw: 0, startT: 0, tx: 0, ty: 0, tz: 0, sx: 0, sy: 0, sz: 0 };
 const arCv = document.createElement('canvas'); arCv.width = 640; arCv.height = 480;
 let arTex = null;
 const AX_Y = new THREE.Vector3(0, 1, 0);
-function arSetStatus(t) { if (ar.status !== t) { ar.status = t; game.bump(); } }
+function arSetStatus(t) { if (ar.status !== t) { ar.status = t; modBump(); } }
 function drawAr(bmp, rot) {
   const sw = rot % 180 === 0, cw = sw ? bmp.width : bmp.height, ch = sw ? bmp.height : bmp.width;
   if (arCv.width !== cw || arCv.height !== ch) { arCv.width = cw; arCv.height = ch; }
@@ -888,7 +905,7 @@ function drawAr(bmp, rot) {
   if (!arTex) { arTex = new THREE.CanvasTexture(arCv); arTex.minFilter = THREE.LinearFilter; arTex.magFilter = THREE.LinearFilter; arTex.generateMipmaps = false; }
   arTex.needsUpdate = true;
   bgMat.uniforms.tVideo.value = arTex; bgMat.uniforms.uVidAsp.value = cw / ch;
-  if (!ar.ready) { ar.ready = true; camReady = true; game.setBg(); }
+  if (!ar.ready) { ar.ready = true; camReady = true; }
 }
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function arPose(p) {
@@ -919,6 +936,7 @@ async function arPump(tok) {
       if (r.status === 200) {
         const sq = +r.headers.get('X-Seq'), rot = +r.headers.get('X-Rot') || 0;
         const pose = (r.headers.get('X-Pose') || '').split(',').map(Number);
+        if (ar.wantPlanes) ar.planes = (r.headers.get('X-Planes') || '').split(';').filter(Boolean).map((q) => q.split(',').map(Number)).filter((q) => q.length === 10 && q.every(Number.isFinite));
         const bmp = await createImageBitmap(await r.blob());
         drawAr(bmp, rot); bmp.close(); ar.seq = sq;
         if (st === 'tracking' && pose.length === 7 && pose.every(Number.isFinite)) arPose(pose);
@@ -928,7 +946,7 @@ async function arPump(tok) {
     if (!ar.calibrated && performance.now() - ar.startT > 14000) { arFail('No se pudo seguir tu posición (poca luz o pared lisa). Se usa el modo de gestos.'); return; }
   }
 }
-function arFail(msg) { flash(msg, 5000); arEnd(true); game.bump(); }
+function arFail(msg) { flash(msg, 5000); arEnd(true); modBump(); }
 async function arBegin() {
   if (!NATIVE || ar.on) return;
   ar.on = true; ar.ready = false; ar.calibrated = false; ar.yawAcc = []; ar.seq = 0; ar.startT = performance.now(); arSetStatus('iniciando');
@@ -937,7 +955,7 @@ async function arBegin() {
   await new Promise((res) => setTimeout(res, 600));
   if (!ar.on || ar.tok !== tok) return;
   let r = 'error:sin puente';
-  try { r = String(window.VH.arStart()); } catch (e) { r = 'error:' + e; }
+  try { r = String(window.VH.arStart(!!ar.wantPlanes)); } catch (e) { r = 'error:' + e; }
   if (r === 'ok') { arPump(tok); return; }
   if (r === 'sin_soporte') arFail('Este celular no soporta ARCore. Se usa el modo de gestos.');
   else if (r === 'instalar') arFail('Falta "Servicios de Google Play para RA". Instalalo desde Play Store y volvé a entrar.');
@@ -945,60 +963,212 @@ async function arBegin() {
 }
 function arEnd(restartCam) {
   if (!ar.on) return;
-  ar.on = false; ar.tok++; ar.ready = false; ar.calibrated = false; ar.yawAcc = []; arSetStatus('apagado');
+  ar.on = false; ar.planes = []; ar.tok++; ar.ready = false; ar.calibrated = false; ar.yawAcc = []; arSetStatus('apagado');
   try { window.VH.arStop(); } catch (e) { /* nada */ }
   if (restartCam) { camReady = false; startCamera(); }
 }
 
-// ---------------- Mundo de fisicas (el motor esta en game.js)
-const game = createGame({ scene, centerCam, bgMat, camOk: () => camReady });
-{
-  createWindow({
-    id: 'mundo', cw: 1500, ch: 540, worldW: 2.0, y: -1.02, lastV: -1,
-    onOpen(w) {
-      game.enter(); w.lastV = -1; w.dirty = true;
-      if (ar.wanted) arBegin();
-      flash('Caminá de verdad para moverte | Mano abierta: saltar | Gesto OK: acción', 7000);
-    },
-    onClose() { arEnd(true); game.exit(); },
-    tick(w, now) { const cv = game.S.version + (ar.calibrated ? 1000 : 0) + (ar.on ? 2000 : 0); if (w.lastV !== cv) { w.lastV = cv; return true; } return false; },
-    draw(w) {
-      const c = w.ctx, S = game.S, now = performance.now();
-      c.fillStyle = '#fff'; c.font = '700 54px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Mundo', 60, 78);
-      const on = 'rgba(77,163,255,0.85)', off = 'rgba(255,255,255,0.20)';
-      [['m_construir', 'Construir', 'construir'], ['m_objetos', 'Objetos', 'objetos'], ['m_borrar', 'Borrar', 'borrar']].forEach((m, i) => {
-        btn(w, m[0], 300 + i * 340, 36, 300, 84, S.mode === m[2] ? on : off, '#fff', m[1], 40, { weight: 600 });
-      });
-      if (S.mode === 'objetos') {
-        SHAPES.forEach((sh, i) => btn(w, 's_' + sh.id, 100 + i * 280, 150, 250, 84, S.shape === sh.id ? on : off, '#fff', sh.label, 36, { weight: 600 }));
-      } else {
-        c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = '500 36px ' + FONT; c.textAlign = 'center';
-        c.fillText(S.mode === 'construir' ? 'Apuntá y hacé el gesto OK para poner un bloque fijo (mantené para pintar)' : 'Apuntá a un bloque y hacé el gesto OK para quitarlo', 750, 192);
-      }
-      btn(w, 'color', 40, 264, 240, 84, off, '#fff', null);
-      c.fillStyle = COLOR_HEX[S.color]; c.beginPath(); c.arc(110, 306, 26, 0, TAU); c.fill(); c.lineWidth = 4; c.strokeStyle = '#fff'; c.stroke();
-      c.fillStyle = '#fff'; c.font = '600 34px ' + FONT; c.textAlign = 'left'; c.fillText('Color', 155, 308);
-      btn(w, 'fondo', 320, 264, 240, 84, off, '#fff', S.bgCam ? 'Fondo: cámara' : 'Fondo: oscuro', 30, { weight: 600 });
-      btn(w, 'saltar', 600, 264, 240, 84, off, '#fff', 'Saltar', 34, { weight: 600 });
-      btn(w, 'limpiar', 880, 264, 240, 84, S.clearArm && now < S.clearArm ? 'rgba(255,90,90,0.85)' : off, '#fff', S.clearArm && now < S.clearArm ? 'Tocá de nuevo' : 'Limpiar todo', 30, { weight: 600 });
-      btn(w, 'sixdof', 1160, 264, 300, 84, ar.on ? (ar.calibrated ? 'rgba(80,200,120,0.85)' : 'rgba(255,190,70,0.85)') : off, '#fff', ar.on ? (ar.calibrated ? '6DoF activo' : '6DoF: ' + (ar.status || '...')) : '6DoF apagado', 30, { weight: 600 });
-      c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = '500 28px ' + FONT; c.textAlign = 'left';
-      c.fillText('Bloques: ' + game.blockCount() + '   Objetos: ' + game.dynCount(), 60, 470);
-    },
-    onRegion(id, w) {
-      const now = performance.now();
-      if (id.startsWith('m_')) game.setMode(id.slice(2));
-      else if (id.startsWith('s_')) game.setShape(id.slice(2));
-      else if (id === 'color') game.cycleColor();
-      else if (id === 'fondo') game.toggleBg();
-      else if (id === 'saltar') gameJump = true;
-      else if (id === 'sixdof') { if (ar.on) { ar.wanted = false; arEnd(true); flash('6DoF apagado: caminás con el puño', 3000); } else { ar.wanted = true; arBegin(); } }
-      else if (id === 'limpiar') { if (game.clearAll(now)) flash('Mundo vaciado', 2000); else flash('Tocá "Limpiar todo" otra vez para borrar los bloques', 3000); }
-      w.dirty = true;
-    },
-  });
+// ---------------- Apps 3D nuevas: Dibujo, Tiro al blanco y Pizzeria (motores en draw.js, shooter.js y pizza.js)
+const eyePos = new THREE.Vector3();   // posicion de tu cabeza (con ARCore se mueve cuando caminas; si no, queda en el origen)
+function mkRay(nx, ny) { ray.setFromCamera({ x: nx, y: ny }, centerCam); return new THREE.Ray(ray.ray.origin.clone(), ray.ray.direction.clone()); }
+function scenePlanes() {   // planos de ARCore pasados al mundo de la escena
+  if (!ar.calibrated || !ar.p0) return [];
+  const out = [];
+  for (const p of ar.planes) {
+    const c = new THREE.Vector3(p[1] - ar.p0[0], p[2] - ar.p0[1], p[3] - ar.p0[2]).applyAxisAngle(AX_Y, ar.yaw);
+    const n = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(p[4], p[5], p[6], p[7])).applyAxisAngle(AX_Y, ar.yaw);
+    out.push({ type: p[0], c, n, ex: p[8], ez: p[9] });
+  }
+  return out;
 }
-let gameJump = false, gameIn = null;
+const appEnv = { scene, centerCam, eye: eyePos, mkRay, flash, planes: scenePlanes };
+const drawApp = createDraw(appEnv), shooterApp = createShooter(appEnv), pizzaApp = createPizza(appEnv);
+let curMod = null;
+function modBump() { if (curMod) curMod.bump(); }
+const arLine = () => (ar.on ? (ar.calibrated ? '6DoF activo' : '6DoF: ' + (ar.status || '...')) : '6DoF apagado');
+
+function wrapText(c, text, x, y, maxW, lh) {
+  const words = text.split(' '); let line = '';
+  for (const w of words) { const t = line ? line + ' ' + w : w; if (c.measureText(t).width > maxW && line) { c.fillText(line, x, y); y += lh; line = w; } else line = t; }
+  if (line) c.fillText(line, x, y);
+  return y;
+}
+
+// ---- Dibujo (menu lateral con pinceles, tamano y color)
+const wheelCv = document.createElement('canvas'); wheelCv.width = wheelCv.height = 260;
+{
+  const c = wheelCv.getContext('2d'), im = c.createImageData(260, 260);
+  for (let y = 0; y < 260; y++) for (let x = 0; x < 260; x++) {
+    const dx = x - 130, dy = y - 130, r = Math.hypot(dx, dy) / 130, k = (y * 260 + x) * 4;
+    if (r > 1) { im.data[k + 3] = 0; continue; }
+    const col = hsv(((Math.atan2(dy, dx) / TAU) + 1) % 1, r, 1);
+    im.data[k] = col.r * 255; im.data[k + 1] = col.g * 255; im.data[k + 2] = col.b * 255; im.data[k + 3] = r > 0.985 ? 150 : 255;
+  }
+  c.putImageData(im, 0, 0);
+}
+const DX = { sx0: 60, sx1: 740, sy: 195, wcx: 230, wcy: 1075, wr: 130, vx: 400, vy0: 945, vy1: 1205 };
+function brushIcon(c, br, x, y, w, h, col) {
+  c.save(); rr(c, x, y, w, h, 18); c.clip();
+  c.fillStyle = 'rgba(0,0,0,0.28)'; c.fillRect(x, y, w, h);
+  const hex = '#' + col.getHexString(), n = 30;
+  const pt = (i) => [x + 22 + (w - 44) * i / n, y + h * 0.5 + Math.sin(i / n * 6.3 + 0.4) * h * 0.2];
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  if (br.kind === 'eraser') {
+    c.fillStyle = '#f2a8c0'; rr(c, x + w * 0.3, y + h * 0.28, w * 0.4, h * 0.36, 8); c.fill(); c.fillStyle = '#fff'; c.fillRect(x + w * 0.3, y + h * 0.28, w * 0.14, h * 0.36);
+  } else if (br.kind === 'points') {
+    for (let i = 0; i <= n; i += Math.max(1, Math.round(br.gap || 2))) {
+      const [px, py] = pt(i);
+      for (let k = 0; k < (br.scatter ? 4 : 1); k++) {
+        const ox = br.scatter ? (Math.random() - 0.5) * 18 : 0, oy = br.scatter ? (Math.random() - 0.5) * 18 : 0;
+        c.fillStyle = br.fire ? 'hsl(' + (10 + Math.random() * 30) + ',100%,55%)' : hex;
+        if (br.tex === 'star') { c.beginPath(); for (let s = 0; s < 10; s++) { const a = -Math.PI / 2 + s * Math.PI / 5, rr2 = s % 2 ? 4 : 10; c.lineTo(px + ox + Math.cos(a) * rr2, py + oy + Math.sin(a) * rr2); } c.closePath(); c.fill(); }
+        else { c.beginPath(); c.arc(px + ox, py + oy, br.scatter ? 2.5 : 5 + (br.sz || 1) * 1.5, 0, TAU); c.fill(); }
+      }
+    }
+  } else {
+    const lw = Math.max(2, 5 * br.r * 1.4);
+    if (br.rainbow) { const gr = c.createLinearGradient(x, 0, x + w, 0); ['#f33', '#fa0', '#ee2', '#3c3', '#39f', '#93f'].forEach((q, i) => gr.addColorStop(i / 5, q)); c.strokeStyle = gr; }
+    else c.strokeStyle = br.white ? '#fff' : hex;
+    if (br.glow) { c.shadowColor = hex; c.shadowBlur = 18; }
+    c.globalAlpha = br.mat === 'smoke' || br.mat === 'glass' ? 0.5 : 1; c.lineWidth = lw;
+    c.beginPath(); for (let i = 0; i <= n; i++) { const [px, py] = pt(i); const jy = br.jitter ? (Math.random() - 0.5) * 12 : 0; if (i) c.lineTo(px, py + jy); else c.moveTo(px, py + jy); } c.stroke();
+    if (br.id === 'cinta') { c.globalAlpha = 0.5; c.lineWidth = lw * 2; c.stroke(); }
+  }
+  c.restore();
+}
+createWindow({
+  id: 'dibujo', cw: 800, ch: 1340, worldW: 1.0, y: 0, theta: -22, lastV: -1, dragIds: ['size', 'wheel', 'val'],
+  onOpen(w) { curMod = drawApp; drawApp.enter(); w.lastV = -1; w.dirty = true; flash('Mantené el gesto OK y mové la mano para dibujar', 4500); },
+  onClose() { drawApp.exit(); curMod = null; },
+  tick(w) { if (w.lastV !== drawApp.S.version) { w.lastV = drawApp.S.version; return true; } return false; },
+  draw(w, now) {
+    const c = w.ctx, S = drawApp.S, col = drawApp.color();
+    c.fillStyle = '#fff'; c.font = '700 46px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Dibujo', 50, 62);
+    c.font = '600 30px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Tamaño', 50, 125);
+    // control de tamano (trazo que engorda)
+    const L = DX.sx1 - DX.sx0, hx = DX.sx0 + S.size * L;
+    c.fillStyle = 'rgba(255,255,255,0.25)'; c.beginPath(); c.moveTo(DX.sx0, DX.sy - 2); c.lineTo(DX.sx1, DX.sy - 22); c.lineTo(DX.sx1, DX.sy + 22); c.lineTo(DX.sx0, DX.sy + 2); c.closePath(); c.fill();
+    c.save(); c.beginPath(); c.rect(DX.sx0, 0, hx - DX.sx0, 400); c.clip(); c.fillStyle = '#' + col.getHexString();
+    c.beginPath(); c.moveTo(DX.sx0, DX.sy - 2); c.lineTo(DX.sx1, DX.sy - 22); c.lineTo(DX.sx1, DX.sy + 22); c.lineTo(DX.sx0, DX.sy + 2); c.closePath(); c.fill(); c.restore();
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(hx, DX.sy - 2 + (hx - DX.sx0) / L * -20 + 0, 20, 0, TAU); c.fill(); c.lineWidth = 5; c.strokeStyle = 'rgba(0,0,0,0.35)'; c.stroke();
+    w.regions.push({ id: 'size', x: DX.sx0 - 20, y: DX.sy - 50, w: L + 40, h: 100 });
+    if (w.hover === 'size') { rr(c, DX.sx0 - 20, DX.sy - 50, L + 40, 100, 30); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.5)'; c.stroke(); }
+    // pinceles
+    c.font = '600 30px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.textAlign = 'left'; c.fillText('Pinceles', 50, 285);
+    const pages = Math.ceil(BRUSHES.length / PER_PAGE);
+    for (let i = 0; i < PER_PAGE; i++) {
+      const bi = S.page * PER_PAGE + i; if (bi >= BRUSHES.length) break;
+      const x = 50 + (i % 3) * 240, y = 315 + Math.floor(i / 3) * 170, br = BRUSHES[bi];
+      brushIcon(c, br, x, y, 220, 120, col);
+      c.fillStyle = '#fff'; c.font = '500 26px ' + FONT; c.textAlign = 'center'; c.fillText(br.name, x + 110, y + 143);
+      w.regions.push({ id: 'b' + i, x, y, w: 220, h: 155 });
+      if (S.brush === bi) { rr(c, x, y, 220, 125, 18); c.lineWidth = 6; c.strokeStyle = '#4da3ff'; c.stroke(); }
+      else if (w.hover === 'b' + i) { rr(c, x, y, 220, 125, 18); c.lineWidth = 4; c.strokeStyle = 'rgba(255,255,255,0.8)'; c.stroke(); }
+    }
+    btn(w, 'prev', 50, 830, 210, 64, 'rgba(255,255,255,0.18)', '#fff', '◀ Anterior', 28, { weight: 600 });
+    btn(w, 'next', 540, 830, 210, 64, 'rgba(255,255,255,0.18)', '#fff', 'Siguiente ▶', 28, { weight: 600 });
+    c.fillStyle = 'rgba(255,255,255,0.75)'; c.font = '600 28px ' + FONT; c.textAlign = 'center'; c.fillText((S.page + 1) + ' / ' + pages, 400, 864);
+    // color
+    c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.7)'; c.font = '600 30px ' + FONT; c.fillText('Color', 50, 930);
+    c.drawImage(wheelCv, DX.wcx - 130, DX.wcy - 130);
+    c.fillStyle = 'rgba(0,0,0,' + (1 - S.v) + ')'; c.beginPath(); c.arc(DX.wcx, DX.wcy, 130, 0, TAU); c.fill();
+    const ma = S.h * TAU, mx = DX.wcx + Math.cos(ma) * S.s * 130, my = DX.wcy + Math.sin(ma) * S.s * 130;
+    c.lineWidth = 6; c.strokeStyle = '#fff'; c.beginPath(); c.arc(mx, my, 14, 0, TAU); c.stroke(); c.lineWidth = 2; c.strokeStyle = '#000'; c.beginPath(); c.arc(mx, my, 17, 0, TAU); c.stroke();
+    w.regions.push({ id: 'wheel', x: DX.wcx - 135, y: DX.wcy - 135, w: 270, h: 270 });
+    const vg = c.createLinearGradient(0, DX.vy0, 0, DX.vy1), top = hsv(S.h, S.s, 1);
+    vg.addColorStop(0, '#' + top.getHexString()); vg.addColorStop(1, '#000');
+    rr(c, DX.vx, DX.vy0, 46, DX.vy1 - DX.vy0, 22); c.fillStyle = vg; c.fill();
+    const vy = DX.vy0 + (1 - S.v) * (DX.vy1 - DX.vy0 - 0); c.fillStyle = '#fff'; c.beginPath(); c.arc(DX.vx + 23, clamp(vy, DX.vy0 + 6, DX.vy1 - 6), 17, 0, TAU); c.fill(); c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,0.4)'; c.stroke();
+    w.regions.push({ id: 'val', x: DX.vx - 20, y: DX.vy0 - 10, w: 86, h: DX.vy1 - DX.vy0 + 20 });
+    // color actual e historial
+    c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = '500 24px ' + FONT; c.textAlign = 'center'; c.fillText('Actual', 640, 960);
+    c.fillStyle = '#' + col.getHexString(); c.beginPath(); c.arc(640, 1020, 46, 0, TAU); c.fill(); c.lineWidth = 5; c.strokeStyle = '#fff'; c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText('Anteriores', 640, 1100);
+    for (let i = 0; i < 8; i++) {
+      const hxx = 548 + (i % 4) * 62, hyy = 1140 + Math.floor(i / 4) * 62;
+      c.fillStyle = S.history[i] || 'rgba(255,255,255,0.12)'; c.beginPath(); c.arc(hxx, hyy, 24, 0, TAU); c.fill();
+      if (S.history[i]) w.regions.push({ id: 'h' + i, x: hxx - 27, y: hyy - 27, w: 54, h: 54 });
+      if (w.hover === 'h' + i) { c.lineWidth = 4; c.strokeStyle = '#fff'; c.beginPath(); c.arc(hxx, hyy, 28, 0, TAU); c.stroke(); }
+    }
+    const armed = S.clearArm && now < S.clearArm;
+    btn(w, 'undo', 50, 1232, 270, 70, 'rgba(255,255,255,0.18)', '#fff', 'Deshacer', 30, { weight: 600 });
+    btn(w, 'clear', 480, 1232, 270, 70, armed ? 'rgba(255,90,90,0.9)' : 'rgba(255,255,255,0.18)', '#fff', armed ? '¿Seguro? Tocá' : 'Borrar todo', 30, { weight: 600 });
+  },
+  onDrag(w, id, p) {
+    if (id === 'size') drawApp.setSize01((p.x - DX.sx0) / (DX.sx1 - DX.sx0));
+    else if (id === 'wheel') { const dx = p.x - DX.wcx, dy = p.y - DX.wcy; drawApp.setHSV(Math.atan2(dy, dx) / TAU, Math.min(1, Math.hypot(dx, dy) / 130), null); }
+    else if (id === 'val') drawApp.setHSV(null, null, 1 - (p.y - DX.vy0) / (DX.vy1 - DX.vy0));
+    w.dirty = true;
+  },
+  onRegion(id, w) {
+    const now = performance.now();
+    if (/^b\d$/.test(id)) { const bi = drawApp.S.page * PER_PAGE + (+id.slice(1)); if (bi < BRUSHES.length) drawApp.setBrush(bi); }
+    else if (id === 'prev') drawApp.setPage(-1);
+    else if (id === 'next') drawApp.setPage(1);
+    else if (/^h\d$/.test(id)) { const hx = drawApp.S.history[+id.slice(1)]; if (hx) drawApp.setFromHex(hx); }
+    else if (id === 'undo') drawApp.undo();
+    else if (id === 'clear') { if (drawApp.clearAll(now)) flash('Dibujo borrado', 2000); else flash('Tocá "Borrar todo" otra vez para confirmar', 3000); }
+    w.dirty = true;
+  },
+});
+
+// ---- Tiro al blanco
+createWindow({
+  id: 'tiro', cw: 1300, ch: 440, worldW: 1.8, y: -1.0, lastV: -1,
+  onOpen(w) { curMod = shooterApp; shooterApp.enter(); w.lastV = -1; w.dirty = true; flash('Apuntá con la mano y hacé el gesto OK para disparar', 5000); },
+  onClose() { shooterApp.exit(); curMod = null; },
+  tick(w) { if (w.lastV !== shooterApp.S.version) { w.lastV = shooterApp.S.version; return true; } return false; },
+  draw(w) {
+    const c = w.ctx, S = shooterApp.S, off = 'rgba(255,255,255,0.20)';
+    c.fillStyle = '#fff'; c.font = '700 52px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Tiro al blanco', 60, 70);
+    btn(w, 'play', 60, 130, 300, 84, S.running ? 'rgba(255,170,60,0.85)' : 'rgba(80,200,120,0.85)', '#fff', S.running ? 'Pausar' : 'Empezar', 38, { weight: 600 });
+    btn(w, 'reset', 390, 130, 260, 84, off, '#fff', 'Reiniciar', 34, { weight: 600 });
+    btn(w, 'diff', 680, 130, 340, 84, off, '#fff', 'Nivel: ' + ['Fácil', 'Medio', 'Difícil'][S.diff], 34, { weight: 600 });
+    const acc = S.shots ? Math.round(100 * S.hits / S.shots) : 0;
+    c.fillStyle = '#fff'; c.font = '700 64px ' + FONT; c.fillText(String(S.score), 60, 290); c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.65)'; c.fillText('puntos', 60, 340);
+    c.font = '600 34px ' + FONT; c.fillStyle = '#fff';
+    c.fillText('Aciertos ' + S.hits + ' / ' + S.shots + '   (' + acc + '%)', 400, 280); c.fillText('Racha ' + S.streak + '   Mejor ' + S.best, 400, 335);
+    c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText(S.running ? 'Centro del blanco: 100 puntos. Cada acierto seguido suma extra.' : 'Tocá Empezar y apuntá a los blancos que aparecen.', 400, 390);
+  },
+  onRegion(id, w) {
+    if (id === 'play') { shooterApp.toggle(); } else if (id === 'reset') shooterApp.reset(); else if (id === 'diff') shooterApp.cycleDiff();
+    w.dirty = true;
+  },
+});
+
+// ---- Pizzeria (ARCore)
+createWindow({
+  id: 'pizza', cw: 1400, ch: 470, worldW: 1.9, y: 1.0, lastV: -1,
+  onOpen(w) {
+    curMod = pizzaApp; ar.wantPlanes = true; pizzaApp.enter(); w.lastV = -1; w.dirty = true;
+    if (ar.wanted) arBegin(); else flash('6DoF apagado: la pizzería funciona igual, sin caminar', 4000);
+    flash('Mové la cabeza despacio para que ARCore detecte el piso y las paredes', 6000);
+  },
+  onClose() { pizzaApp.exit(); curMod = null; ar.wantPlanes = false; arEnd(true); },
+  tick(w) { const v = pizzaApp.S.version + (ar.calibrated ? 1000 : 0) + (ar.on ? 2000 : 0) + (pizzaApp.S.planes || 0) * 10000; if (w.lastV !== v) { w.lastV = v; return true; } return false; },
+  draw(w) {
+    const c = w.ctx, S = pizzaApp.S, off = 'rgba(255,255,255,0.20)';
+    c.fillStyle = '#fff'; c.font = '700 50px ' + FONT; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText('Pizzería', 60, 66);
+    c.font = '500 34px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.9)';
+    wrapText(c, pizzaApp.stepText(), 60, 135, 800, 44);
+    if (S.phase === 'juego') {
+      c.font = '600 32px ' + FONT; c.fillStyle = '#ffd36a'; c.fillText('Pedido: ' + pizzaApp.info().orderName, 60, 300);
+      c.fillStyle = '#fff'; c.fillText('Puntos ' + S.score + '    Entregadas ' + S.served, 60, 352);
+    } else { c.font = '500 28px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Planos detectados: ' + S.planes, 60, 300); }
+    c.font = '500 26px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText(arLine(), 60, 410);
+    btn(w, 'music', 940, 70, 380, 84, S.music ? 'rgba(80,200,120,0.85)' : off, '#fff', S.music ? 'Música: sí' : 'Música: no', 34, { weight: 600 });
+    btn(w, 'again', 940, 180, 380, 84, off, '#fff', 'Reubicar todo', 34, { weight: 600 });
+    btn(w, 'sixdof', 940, 290, 380, 84, ar.on ? (ar.calibrated ? 'rgba(80,200,120,0.85)' : 'rgba(255,190,70,0.85)') : off, '#fff', ar.on ? '6DoF: apagar' : '6DoF: encender', 34, { weight: 600 });
+  },
+  onRegion(id, w) {
+    if (id === 'music') pizzaApp.toggleMusic();
+    else if (id === 'again') pizzaApp.replace();
+    else if (id === 'sixdof') { if (ar.on) { ar.wanted = false; arEnd(true); flash('6DoF apagado', 2500); } else { ar.wanted = true; arBegin(); } }
+    w.dirty = true;
+  },
+});
+let modIn = null;
+
 
 // ---------------- Navegador interno (Chromium en una pantalla virtual; la imagen llega como cuadros)
 const webLog = []; window.__webLog = webLog;
@@ -1265,6 +1435,7 @@ function onHands(res) {
   else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { S[i2].x += (a.L[i2].x - S[i2].x) * 0.6; S[i2].y += (a.L[i2].y - S[i2].y) * 0.6; } });
   hand.S = hand.SS[Math.min(pi, hand.SS.length - 1)];
   hand.n = an.length;
+  hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 && a.ok }));
   hand.dirty = true;
   hand.t = nowT; hand.ever = true; handCount++;
 }
@@ -1382,7 +1553,7 @@ function updateInteraction(dt, now) {
   const ww = winState.cur;
   const duo = live && hand.duoOn && (NATIVE || !mouse.active);
   if (duo) { pinch = false; if (cur.vis) cur.pinchT = 0; }
-  if (duo && ww) {
+  if (duo && ww && curMod !== pizzaApp) {
     if (!duoPrev) { duoD0 = hand.duoDist; duoS0 = ww.us || 1; }
     const k = clamp(hand.duoDist / Math.max(1e-3, duoD0), 0.25, 4);
     const target = clamp(duoS0 * k, 0.55, 2.2);
@@ -1443,7 +1614,7 @@ function updateInteraction(dt, now) {
     pressedBtn = null; pressedReg = null; pressedWin = null; holdT = 0; holdDone = false;
   }
   // mantener el clic 3 segundos en un lugar vacio: trae el menu adonde estas mirando
-  if (pinching && !hovered && !hr && prevPinch && !game.active) {
+  if (pinching && !hovered && !hr && prevPinch && !curMod) {
     if (Math.hypot(cur.x - holdX, cur.y - holdY) > 0.18) { holdX = cur.x; holdY = cur.y; holdT = 0; }
     else if (!holdDone) {
       holdT += dt;
@@ -1451,8 +1622,9 @@ function updateInteraction(dt, now) {
     }
   } else if (pinching) { holdT = 0; }
   prevPinch = pinching;
-  gameIn = game.active ? { pinch: pinching, x: cur.x, y: cur.y, vis: cur.vis, overUI: !!(hovered || hr), walk: live && hand.fist && !ar.on, track: ar.on && ar.calibrated ? { x: ar.sx, y: ar.sy, z: ar.sz } : null, jump: live && hand.open, size: hand.sz || 0.2, jumpNow: gameJump } : null;
-  gameJump = false;
+  if (pinching && pressedWin && pressedWin === ww && ww.onDrag && pressedReg && ww.dragIds && ww.dragIds.includes(pressedReg)) { const xy = winXY(ww, cur.x, cur.y); if (xy) ww.onDrag(ww, pressedReg, xy); }
+  modIn = curMod ? { pinch: pinching, x: cur.x, y: cur.y, vis: cur.vis, overUI: !!(hovered || hr), size: hand.sz || 0.2, duo, duoDist: hand.duoDist || 0,
+    hands: live && hand.hs ? hand.hs.map((q) => { const n = handToNdc(q.x, q.y); return { x: n.x, y: n.y, pin: q.pin }; }) : [] } : null;
 
   cursorMesh.visible = cur.vis;
   cursorMesh.position.set(cur.x * eyeAsp, cur.y, 0);
@@ -1499,14 +1671,12 @@ function frame() {
   readPose();
   for (const c of [centerCam, eyeCams[0], eyeCams[1]]) c.quaternion.copy(headQ);
   if (ar.on && ar.calibrated) { const kk = 1 - Math.exp(-dt * 14); ar.sx += (ar.tx - ar.sx) * kk; ar.sy += (ar.ty - ar.sy) * kk; ar.sz += (ar.tz - ar.sz) * kk; }
-  if (game.active) { root.position.copy(game.eye); centerCam.position.copy(game.eye); } else { root.position.set(0, 0, 0); centerCam.position.set(0, 0, 0); }
+  if (curMod === pizzaApp && ar.on && ar.calibrated) eyePos.set(ar.sx, ar.sy, ar.sz); else eyePos.set(0, 0, 0);
+  root.position.copy(eyePos); centerCam.position.copy(eyePos);
   centerCam.updateMatrixWorld(true);
   root.updateMatrixWorld(true);
   updateInteraction(dt, now);
-  if (game.active) {
-    if (gameIn) game.update(dt, now, gameIn);
-    root.position.copy(game.eye); centerCam.position.copy(game.eye); centerCam.updateMatrixWorld(true); root.updateMatrixWorld(true);
-  }
+  if (curMod && modIn) curMod.update(dt, now, modIn);
   animateButtons(dt);
   updateWindows(dt, now);
   updateHud(now);
@@ -1514,14 +1684,14 @@ function frame() {
   updateDbg(now);
 
   if (MONO) {
-    eyeCams[0].position.copy(game.active ? game.eye : tmpZero); eyeCams[0].updateMatrixWorld(true);
+    eyeCams[0].position.copy(eyePos); eyeCams[0].updateMatrixWorld(true);
     renderer.setRenderTarget(null); renderer.setViewport(0, 0, W, H); renderer.setScissorTest(false);
     renderEye(eyeCams[0]);
     return;
   }
   for (let i = 0; i < 2; i++) {
     eyeOff.set((i === 0 ? -1 : 1) * IPD / 2, 0, 0).applyQuaternion(headQ);
-    if (game.active) eyeCams[i].position.copy(eyeOff).add(game.eye); else eyeCams[i].position.copy(eyeOff);
+    eyeCams[i].position.copy(eyeOff).add(eyePos);
     eyeCams[i].updateMatrixWorld(true);
     renderer.setRenderTarget(rts[i]);
     renderEye(eyeCams[i]);
@@ -1541,7 +1711,7 @@ addEventListener('resize', resize);
 resize();
 startCamera();
 frame();
-window.__app = { game, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { drawApp, shooterApp, pizzaApp, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;

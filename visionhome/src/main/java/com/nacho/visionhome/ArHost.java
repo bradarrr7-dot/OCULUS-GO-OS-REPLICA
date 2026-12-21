@@ -21,6 +21,7 @@ import com.google.ar.core.ArCoreApk;
 import com.google.ar.core.Camera;
 import com.google.ar.core.Config;
 import com.google.ar.core.Frame;
+import com.google.ar.core.Plane;
 import com.google.ar.core.Pose;
 import com.google.ar.core.Session;
 import com.google.ar.core.TrackingState;
@@ -46,13 +47,16 @@ final class ArHost {
     private String pose = "";
     private volatile String state = "apagado";
     private int rot = 0;
+    private volatile boolean wantPlanes = false;
+    private String planes = "";
 
     ArHost(Activity a) { act = a; }
 
     String state() { return state; }
 
     /** Devuelve "ok" si arranco, o un codigo: sin_soporte, instalar, error:... */
-    String start() {
+    String start(boolean withPlanes) {
+        wantPlanes = withPlanes;
         if (running) return "ok";
         try {
             ArCoreApk.Availability av = ArCoreApk.getInstance().checkAvailability(act);
@@ -75,7 +79,7 @@ final class ArHost {
         } catch (Throwable t) {
             return "error:" + t;
         }
-        synchronized (lock) { jpeg = null; seq = 0; pose = ""; }
+        synchronized (lock) { jpeg = null; seq = 0; pose = ""; planes = ""; }
         state = "iniciando";
         running = true;
         thread = new Thread(new Runnable() { @Override public void run() { loop(); } }, "arcore");
@@ -97,18 +101,18 @@ final class ArHost {
         Map<String, String> h = new HashMap<>();
         h.put("Cache-Control", "no-store");
         h.put("X-State", state);
-        byte[] data = null; int s; String p; int r;
+        byte[] data = null; int s; String p, pl; int r;
         synchronized (lock) {
             long end = SystemClock.uptimeMillis() + 300;
             while ((seq <= after || jpeg == null) && SystemClock.uptimeMillis() < end && running) {
                 try { lock.wait(60); } catch (InterruptedException e) { break; }
             }
-            s = seq; p = pose; r = rot;
+            s = seq; p = pose; r = rot; pl = planes;
             if (seq > after && jpeg != null) data = jpeg;
         }
         h.put("X-State", state);
         if (data == null) return new WebResourceResponse("image/jpeg", null, 204, "No Content", h, new ByteArrayInputStream(new byte[0]));
-        h.put("X-Seq", String.valueOf(s)); h.put("X-Pose", p); h.put("X-Rot", String.valueOf(r));
+        h.put("X-Seq", String.valueOf(s)); h.put("X-Pose", p); h.put("X-Planes", pl); h.put("X-Rot", String.valueOf(r));
         return new WebResourceResponse("image/jpeg", null, 200, "OK", h, new ByteArrayInputStream(data));
     }
 
@@ -138,7 +142,7 @@ final class ArHost {
             Config cfg = new Config(session);
             cfg.setUpdateMode(Config.UpdateMode.BLOCKING);
             cfg.setFocusMode(Config.FocusMode.AUTO);
-            cfg.setPlaneFindingMode(Config.PlaneFindingMode.DISABLED);
+            cfg.setPlaneFindingMode(wantPlanes ? Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL : Config.PlaneFindingMode.DISABLED);
             cfg.setLightEstimationMode(Config.LightEstimationMode.DISABLED);
             session.configure(cfg);
             session.setCameraTextureName(tex[0]);
@@ -164,6 +168,21 @@ final class ArHost {
                     Pose p = cam.getDisplayOrientedPose();
                     ps = p.tx() + "," + p.ty() + "," + p.tz() + "," + p.qx() + "," + p.qy() + "," + p.qz() + "," + p.qw();
                 }
+                String pls = "";
+                if (wantPlanes && tracking) {
+                    StringBuilder sb = new StringBuilder();
+                    int cnt = 0;
+                    for (Plane pl : session.getAllTrackables(Plane.class)) {
+                        if (pl.getTrackingState() != TrackingState.TRACKING || pl.getSubsumedBy() != null) continue;
+                        Pose c = pl.getCenterPose();
+                        int ty = pl.getType() == Plane.Type.VERTICAL ? 1 : pl.getType() == Plane.Type.HORIZONTAL_DOWNWARD_FACING ? 2 : 0;
+                        sb.append(ty).append(',').append(c.tx()).append(',').append(c.ty()).append(',').append(c.tz()).append(',')
+                          .append(c.qx()).append(',').append(c.qy()).append(',').append(c.qz()).append(',').append(c.qw()).append(',')
+                          .append(pl.getExtentX()).append(',').append(pl.getExtentZ()).append(';');
+                        if (++cnt >= 12) break;
+                    }
+                    pls = sb.toString();
+                }
                 byte[] jp = null;
                 try {
                     Image img = f.acquireCameraImage();
@@ -171,7 +190,7 @@ final class ArHost {
                 } catch (Throwable ignored) { }
                 state = tracking ? "tracking" : "lost";
                 if (jp != null) {
-                    synchronized (lock) { jpeg = jp; pose = ps; seq++; lock.notifyAll(); }
+                    synchronized (lock) { jpeg = jp; pose = ps; planes = pls; seq++; lock.notifyAll(); }
                 }
             }
         } catch (Throwable t) {
