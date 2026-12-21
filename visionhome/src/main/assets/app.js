@@ -1031,8 +1031,8 @@ function brushIcon(c, br, x, y, w, h, col) {
 }
 createWindow({
   id: 'dibujo', cw: 800, ch: 1340, worldW: 1.0, y: 0, theta: -22, lastV: -1, dragIds: ['size', 'wheel', 'val'],
-  onOpen(w) { curMod = drawApp; drawApp.enter(); w.lastV = -1; w.dirty = true; flash('Mantené el gesto OK y mové la mano para dibujar', 4500); },
-  onClose() { drawApp.exit(); curMod = null; },
+  onOpen(w) { curMod = drawApp; ar.wantPlanes = false; drawApp.enter(); w.lastV = -1; w.dirty = true; flash('Mantené el gesto OK y mové la mano para dibujar. Caminá alrededor (6DoF)', 4500); qSaved = cfg.q; if (cfg.q > 0.65) { cfg.q = 0.65; resize(); } if (ar.wanted) arBegin(); },
+  onClose() { drawApp.exit(); curMod = null; arEnd(true); if (qSaved && cfg.q !== qSaved) { cfg.q = qSaved; resize(); } },
   tick(w) { if (w.lastV !== drawApp.S.version) { w.lastV = drawApp.S.version; return true; } return false; },
   draw(w, now) {
     const c = w.ctx, S = drawApp.S, col = drawApp.color();
@@ -1440,7 +1440,7 @@ async function startHands() {
     await hands.initialize();
     let lastSend = 0;
     const loop = async () => {
-      const wait = 55 - (performance.now() - lastSend);
+      const wait = (ar.on ? 75 : 55) - (performance.now() - lastSend);
       if (wait > 0) { setTimeout(loop, wait); return; }
       lastSend = performance.now();
       const srcOk = ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth);
@@ -1640,7 +1640,7 @@ function frame() {
   readPose();
   for (const c of [centerCam, eyeCams[0], eyeCams[1]]) c.quaternion.copy(headQ);
   if (ar.on && ar.calibrated) { const kk = 1 - Math.exp(-dt * 14); ar.sx += (ar.tx - ar.sx) * kk; ar.sy += (ar.ty - ar.sy) * kk; ar.sz += (ar.tz - ar.sz) * kk; }
-  if (curMod === pizzaApp && ar.on && ar.calibrated) eyePos.set(ar.sx, ar.sy, ar.sz); else eyePos.set(0, 0, 0);
+  if (curMod && ar.on && ar.calibrated) eyePos.set(ar.sx, ar.sy, ar.sz); else eyePos.set(0, 0, 0);
   root.position.copy(eyePos); centerCam.position.copy(eyePos);
   centerCam.updateMatrixWorld(true);
   root.updateMatrixWorld(true);
