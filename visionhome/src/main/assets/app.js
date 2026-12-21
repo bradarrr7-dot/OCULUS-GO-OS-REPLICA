@@ -411,7 +411,7 @@ function addButton(o) {
 
 const appButtons = [], pageDots = [];
 const APP_WIN = {
-  Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, Dibujo: () => wins.dibujo, Desarme: () => wins.desarme,
+  Tienda: () => wins.tienda, Ajustes: () => wins.ajustes, Reloj: () => wins.reloj, Calculadora: () => wins.calc, Fotos: () => wins.fotos, Dibujo: () => wins.dibujo, Desarme: () => wins.desarme,
   YouTube: () => webApp('YouTube', 'https://m.youtube.com'), TikTok: () => webApp('TikTok', 'https://www.tiktok.com'),
   Netflix: () => webApp('Netflix', 'https://www.netflix.com'), Google: () => webApp('Google', 'https://www.google.com'),
 };
@@ -1221,8 +1221,8 @@ createWindow({
 
 // ---- Ajustes (como los de visionOS: lista a la izquierda y detalle a la derecha)
 createWindow({
-  id: 'ajustes', cw: 1500, ch: 920, worldW: 2.4, y: 0.03, tab: 0, _s: -1,
-  onOpen(w) { w.dirty = true; },
+  id: 'ajustes', cw: 1500, ch: 920, worldW: 2.4, y: 0.03, tab: 1, _s: -1,
+  onOpen(w) { w.tab = 1; w.dirty = true; },
   tick(w, now) { if (w.tab === 3) { const k = Math.floor(now / 1000); if (k !== w._s) { w._s = k; return true; } } return false; },
   draw(w) {
     const c = w.ctx, tabs = ['Manos', 'Pantalla', 'Menú', 'Acerca de'], x0 = 520;
@@ -1837,7 +1837,7 @@ resize();
 startCamera();
 if (!Q.has('noinicio')) openApp(wins.inicio);
 frame();
-window.__app = { drawApp, disarmApp, gameApp, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { drawApp, disarmApp, gameApp, appButtons, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
