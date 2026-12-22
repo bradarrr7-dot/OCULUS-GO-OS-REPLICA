@@ -1243,7 +1243,8 @@ createWindow({
       row('p', 370, [[1, 'Normal'], [1.35, 'Amplia'], [1.7, 'Muy amplia']], pinchK);
       lab('Transparencia de la detección', 540);
       row('h', 580, [[0.05, 'Casi invisible'], [0.25, 'Suave'], [0.55, 'Media'], [1, 'Visible']], handA, 28);
-      small('Con "Visible" ves cómo detecta la mano, con puntos y huesos.', 700);
+      lab('Seguimiento: rápido o preciso', 700);
+      row('k', 740, [[0, 'Rápido'], [1, 'Preciso (más lento)']], trackQ, 32);
     } else if (w.tab === 1) {
       lab('Calidad de imagen', 140);
       row('q', 190, [[0.7, 'Baja 70%'], [0.85, 'Media 85%'], [1, 'Alta 100%']], cfg.q, 34);
@@ -1267,7 +1268,7 @@ createWindow({
     } else {
       lab('Spatial Home', 140);
       small('Apps y juegos para VR box con la cámara de fondo y control con las manos. Los juegos son de 3 grados de libertad: giran con tu cabeza, no con tus pasos.', 200);
-      c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText('Imagen: ' + renderFps + ' fps   Manos: ' + handFps + ' por segundo', x0, 420);
+      c.fillStyle = 'rgba(255,255,255,0.6)'; c.fillText('Imagen: ' + renderFps + ' fps   Manos: ' + handFps + ' por segundo (' + Math.round(trackMs) + ' ms cada una)', x0, 420);
     }
   },
   onRegion(id, w) {
@@ -1275,6 +1276,7 @@ createWindow({
     if (id === 'm1' || id === 'm2') { handMode = id === 'm1' ? 1 : 2; store.set('hm', handMode); flash(handMode === 1 ? 'Modo: 1 mano' : 'Modo: 2 manos'); return; }
     if (id.charAt(0) === 'q') { cfg.q = parseFloat(id.slice(1)); store.set('q4', cfg.q); resize(); flash('Calidad: ' + Math.round(cfg.q * 100) + '%'); return; }
     if (id.charAt(0) === 'p') { pinchK = parseFloat(id.slice(1)); store.set('pk', pinchK); flash('Zona de click ajustada'); return; }
+    if (id.charAt(0) === 'k') { trackQ = parseInt(id.slice(1), 10); store.set('tq', trackQ); flash(trackQ ? 'Seguimiento preciso' : 'Seguimiento rápido'); return; }
     if (id.charAt(0) === 'h') { handA = parseFloat(id.slice(1)); store.set('ha', handA); handMat.opacity = handA; return; }
     if (id.charAt(0) === 'z') { tsc = parseFloat(id.slice(1)); store.set('tsc', tsc); return; }
     if (id === 'lp' || id === 'lm') { cfg.k1 = clamp(cfg.k1 + (id === 'lp' ? 0.03 : -0.03), 0, 0.7); store.set('k1', cfg.k1); applyLensUniforms(); return; }
@@ -1465,7 +1467,7 @@ function updateDbg(now) {
   if (now > 30000) { dbgMesh.visible = false; return; }
   c.font = '600 21px system-ui, Roboto, sans-serif'; c.fillStyle = 'rgba(255,255,255,0.85)'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.shadowColor = 'rgba(0,0,0,0.8)'; c.shadowBlur = 6;
-  c.fillText(renderFps + ' fps | manos ' + handFps + '/s', 192, 26);
+  c.fillText(renderFps + ' fps | manos ' + handFps + '/s | ' + Math.round(trackMs) + ' ms', 192, 26);
   dbgTex.needsUpdate = true;
 }
 
@@ -1491,7 +1493,17 @@ function readPose() {
 
 // ------------------------------------------------------------------ camara + manos
 const hand = { t: 0, x: 0, y: 0, pinch: false, ratio: 1, ok: false, ever: false, S: null, dirty: false };
-let handCount = 0, handFps = 0;
+let handCount = 0, handFps = 0, trackMs = 0, trackQ = store.get('tq', 0), trackQApplied = trackQ;
+// filtro One Euro: quita el temblor cuando la mano esta quieta y casi no agrega retraso cuando se mueve rapido
+function oneEuro(f, x, t, minCut, beta) {
+  const al = (c, dt) => { const r = 2 * Math.PI * c * dt; return r / (r + 1); };
+  if (!f.t || t - f.t > 350) { f.x = x; f.dx = 0; f.t = t; return x; }
+  const dt = Math.max(0.001, (t - f.t) / 1000);
+  const dx = (x - f.x) / dt; f.dx += (dx - f.dx) * al(1, dt);
+  const c = minCut + beta * Math.abs(f.dx);
+  f.x += (x - f.x) * al(c, dt); f.t = t; return f.x;
+}
+const euroX = {}, euroY = {};
 let handsErr = '';
 
 function onHands(res) {
@@ -1555,12 +1567,13 @@ function onHands(res) {
   if (hand.duoOn && an.length === 2) { hand.x = (an[0].cx + an[1].cx) / 2; hand.y = (an[0].cy + an[1].cy) / 2; }
   else if (hand.scroll) { hand.x = (L[8].x + L[12].x) / 2; hand.y = (L[8].y + L[12].y) / 2; }
   else { hand.x = an[pi].cx; hand.y = an[pi].cy; } // punto donde se juntan pulgar e indice
+  if (!hand.duoOn) { const tn = performance.now(); hand.x = oneEuro(euroX, hand.x, tn, 2.5, 14); hand.y = oneEuro(euroY, hand.y, tn, 2.5, 14); }
   if (hand.ever && dtm > 0 && dtm < 300) { hand.vx = (hand.vx || 0) * 0.5 + ((hand.x - px) / dtm) * 0.5; hand.vy = (hand.vy || 0) * 0.5 + ((hand.y - py) / dtm) * 0.5; } else { hand.vx = hand.vy = 0; }
   const nowT = performance.now();
   // posturas suavizadas de cada mano (para dibujarlas)
   const fresh = !hand.SS || hand.SS.length !== an.length || nowT - hand.t > 350;
   if (fresh) hand.SS = an.map((a) => a.L.map((q) => ({ x: q.x, y: q.y })));
-  else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { S[i2].x += (a.L[i2].x - S[i2].x) * 0.6; S[i2].y += (a.L[i2].y - S[i2].y) * 0.6; } });
+  else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { const dd = Math.hypot(a.L[i2].x - S[i2].x, a.L[i2].y - S[i2].y), kk = Math.min(0.9, 0.35 + dd * 18); S[i2].x += (a.L[i2].x - S[i2].x) * kk; S[i2].y += (a.L[i2].y - S[i2].y) * kk; } });
   hand.S = hand.SS[Math.min(pi, hand.SS.length - 1)];
   hand.n = an.length;
   hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 * pinchK && a.ok, gx: a.L[8].x, gy: a.L[8].y }));
@@ -1597,14 +1610,15 @@ async function startHands() {
   try {
     const hands = new window.Hands({ locateFile: (f) => 'lib/mediapipe/' + f });
     let want = 1;
-    hands.setOptions({ maxNumHands: want, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
+    hands.setOptions({ maxNumHands: want, modelComplexity: trackQ, minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, selfieMode: false });
     hands.onResults(onHands);
     await hands.initialize();
     const loop = async () => {
       const need = (handMode === 2 && winState.cur && winState.cur.id !== 'inicio') ? 2 : 1;
       if (need !== want) { want = need; hands.setOptions({ maxNumHands: want }); }
+      if (trackQ !== trackQApplied) { trackQApplied = trackQ; hands.setOptions({ modelComplexity: trackQ }); }
       if (ar.on ? ar.ready : (video.readyState >= 2 && video.videoWidth)) {
-        try { await hands.send({ image: ar.on ? arCv : video }); } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
+        try { const t0 = performance.now(); await hands.send({ image: ar.on ? arCv : video }); trackMs = trackMs ? trackMs * 0.8 + (performance.now() - t0) * 0.2 : performance.now() - t0; } catch (e) { handsErr = 'Manos: ' + String(e && e.message || e).slice(0, 50); }
       }
       setTimeout(loop, 0);
     };
