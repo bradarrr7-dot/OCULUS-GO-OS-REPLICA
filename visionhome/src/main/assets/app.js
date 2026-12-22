@@ -1462,6 +1462,59 @@ function updateHands3d(now) {
   });
 }
 
+// ------------------------------------------------------------------ botones en la palma izquierda (modo 2 manos)
+// Con la palma izquierda abierta hacia la camara salen dos botones. Se aprietan tocandolos con el dedo indice de la otra mano.
+let menuHidden = false;
+const palmUI = { vis: false, rects: {}, prog: { hide: 0, center: 0 }, lock: false, texCache: {}, meshes: {} };
+palmUI.toImg = (id) => { const r = palmUI.rects[id], cs = coverScale(); return { x: 0.5 + ((r[0] + r[2]) / 2 / eyeAsp) * cs.sx / 2, y: 0.5 - ((r[1] + r[3]) / 2) * cs.sy / 2 }; };
+function palmTex(label, active) {
+  const k = label + (active ? '1' : '0');
+  if (palmUI.texCache[k]) return palmUI.texCache[k];
+  const cv = document.createElement('canvas'); cv.width = 320; cv.height = 120; const c = cv.getContext('2d');
+  rr(c, 6, 6, 308, 108, 54); c.fillStyle = active ? 'rgba(10,132,255,0.92)' : 'rgba(24,26,34,0.72)'; c.fill();
+  c.lineWidth = 5; c.strokeStyle = 'rgba(255,255,255,0.85)'; c.stroke();
+  c.fillStyle = '#fff'; c.font = '700 46px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, 160, 62);
+  return (palmUI.texCache[k] = tex(cv));
+}
+for (const id of ['hide', 'center']) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.375), new THREE.MeshBasicMaterial({ map: palmTex(id === 'hide' ? 'Ocultar menú' : 'Recentrar', false), transparent: true, depthTest: false, depthWrite: false }));
+  m.visible = false; m.renderOrder = 9; overlayScene.add(m); palmUI.meshes[id] = m;
+}
+function isLeftHand(h) { const right = h.lab ? ((h.lab === 'Left') !== handSwap) : true; return !right; }
+function updatePalmUI(dt, now) {
+  const hs = hand.hs, live = handMode === 2 && hs && now - hand.t < 350;
+  const lp = live ? hs.find((h) => h.palm && h.open && isLeftHand(h)) : null;
+  palmUI.vis = !!lp;
+  for (const id of ['hide', 'center']) palmUI.meshes[id].visible = !!lp;
+  if (!lp) { palmUI.prog.hide = palmUI.prog.center = 0; palmUI.lock = false; return; }
+  const cs = coverScale(), n = handToNdc(lp.px, lp.py);
+  const Lh = Math.max(0.3, lp.sz * 2 / cs.sy), bw = 0.95 * Lh, bh = bw * 0.375;
+  const cx = n.x * eyeAsp, cy = n.y;
+  const defs = { hide: [cx, cy + bh * 0.62], center: [cx, cy - bh * 0.62] };
+  const other = hs.find((h) => h !== lp);
+  let insideAny = false;
+  for (const id of ['hide', 'center']) {
+    const [bx, by] = defs[id], m = palmUI.meshes[id];
+    palmUI.rects[id] = [bx - bw / 2, by - bh / 2, bx + bw / 2, by + bh / 2];
+    let inside = false;
+    if (other) { const t = handToNdc(other.tx, other.ty), ox = t.x * eyeAsp, oy = t.y, mg = bh * 0.15; inside = ox > bx - bw / 2 - mg && ox < bx + bw / 2 + mg && oy > by - bh / 2 - mg && oy < by + bh / 2 + mg; }
+    if (inside) insideAny = true;
+    if (inside && !palmUI.lock) palmUI.prog[id] = Math.min(1, palmUI.prog[id] + dt / 0.28); else palmUI.prog[id] = Math.max(0, palmUI.prog[id] - dt / 0.15);
+    const lbl = id === 'hide' ? (menuHidden ? 'Mostrar menú' : 'Ocultar menú') : 'Recentrar';
+    m.material.map = palmTex(lbl, palmUI.prog[id] > 0.05); m.material.needsUpdate = false;
+    m.position.set(bx, by, 0); m.scale.set(bw, bw, 1);
+    const pulse = 1 + 0.12 * palmUI.prog[id]; m.scale.set(bw * pulse, bw * pulse, 1);
+  }
+  if (!insideAny) palmUI.lock = false;   // hay que sacar el dedo del boton antes de poder apretar otro
+  for (const id of ['hide', 'center']) {
+    if (palmUI.prog[id] >= 1 && !palmUI.lock) {
+      palmUI.lock = true; palmUI.prog[id] = 0;
+      if (id === 'hide') { menuHidden = !menuHidden; root.visible = !menuHidden; flash(menuHidden ? 'Menú oculto' : 'Menú visible'); }
+      else { if (menuHidden) { menuHidden = false; root.visible = true; } recenter(); flash('Menú centrado'); }
+    }
+  }
+}
+
 // ------------------------------------------------------------------ mano gris (como en Quest)
 let handCv = document.createElement('canvas');
 let handTex = null;
@@ -1641,11 +1694,11 @@ function onHands(res) {
   else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { const dd = Math.hypot(a.L[i2].x - S[i2].x, a.L[i2].y - S[i2].y), kk = Math.min(0.9, 0.35 + dd * 18); S[i2].x += (a.L[i2].x - S[i2].x) * kk; S[i2].y += (a.L[i2].y - S[i2].y) * kk; S[i2].z += ((a.L[i2].z || 0) - S[i2].z) * kk; } });
   hand.S = hand.SS[Math.min(pi, hand.SS.length - 1)];
   hand.n = an.length; hand.labs = labs.slice(0, an.length);
-  hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 * pinchK && a.ok, gx: a.L[8].x, gy: a.L[8].y }));
+  hand.hs = an.map((a, k) => ({ lab: labs[k], palm: a.palm, open: a.ok, tx: a.L[8].x, ty: a.L[8].y, px: (a.L[0].x + a.L[5].x + a.L[9].x + a.L[13].x + a.L[17].x) / 5, py: (a.L[0].y + a.L[5].y + a.L[9].y + a.L[13].y + a.L[17].y) / 5, x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 * pinchK && a.ok, gx: a.L[8].x, gy: a.L[8].y }));
   hand.dirty = true;
   hand.t = nowT; hand.ever = true; handCount++;
 }
-window.__feedHand = (L, L2, lab) => onHands({ multiHandLandmarks: L2 ? [L, L2] : [L], multiHandedness: lab ? [{ label: lab }, { label: lab }] : undefined }); // para pruebas
+window.__feedHand = (L, L2, lab) => onHands({ multiHandLandmarks: L2 ? [L, L2] : [L], multiHandedness: lab ? (Array.isArray(lab) ? lab.map((l) => ({ label: l })) : [{ label: lab }, { label: lab }]) : undefined }); // para pruebas
 
 let handsStarted = false;
 async function startCamera() {
@@ -1723,6 +1776,7 @@ function handToNdc(x, y) {
 }
 
 function hitTest(ndcX, ndcY, sticky) {
+  if (menuHidden) return null;
   ray.setFromCamera({ x: ndcX, y: ndcY }, centerCam);
   const hits = ray.intersectObjects(hitMeshes, false);
   for (const h of hits) {
@@ -1905,6 +1959,7 @@ function frame() {
   animateButtons(dt);
   updateWindows(dt, now);
   envs.update(dt, now);
+  updatePalmUI(dt, now);
   updateHud(now);
   updateHandVisual(now);
   updateDbg(now);
@@ -1938,7 +1993,7 @@ resize();
 startCamera();
 if (!Q.has('noinicio')) openApp(wins.inicio);
 frame();
-window.__app = { cycleEnv, get envIdx() { return envIdx; }, get hands3d() { return hands3d; }, drawApp, disarmApp, gameApp, appButtons, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get holdDone() { return holdDone; }, get palmFlip() { return palmFlip; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { palmUI, get menuHidden() { return menuHidden; }, cycleEnv, get envIdx() { return envIdx; }, get hands3d() { return hands3d; }, drawApp, disarmApp, gameApp, appButtons, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get holdDone() { return holdDone; }, get palmFlip() { return palmFlip; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
