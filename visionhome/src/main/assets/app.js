@@ -435,7 +435,7 @@ const APPS = [
   ['Desarme', '#7fe3f5', '#2a63d8', G.desarme], ['Fondos', '#8be28b', '#1c8f6b', G.fondos],
 ];
 for (const gm of GAME_LIST) {
-  APPS.push([gm.name, gm.c1, gm.c2, G['g_' + gm.id]]);
+  if (!gm.store) APPS.push([gm.name, gm.c1, gm.c2, G['g_' + gm.id]]);
   APP_WIN[gm.name] = () => { gameApp.select(gm.id); return wins.juego; };
 }
 const ROWS = [
@@ -1175,6 +1175,7 @@ const SITES = [
   ['Archive', 'https://archive.org', 'Libros, videos y webs viejas', '#3d3d45', 'A'], ['Duolingo', 'https://www.duolingo.com', 'Aprender idiomas', '#58cc02', 'D'],
   ['Khan Academy', 'https://es.khanacademy.org', 'Clases gratis', '#14bf96', 'K'],
 ];
+const STORE_GAMES = GAME_LIST.filter((q) => q.store);
 const KROWS = ['1234567890', 'qwertyuiop', 'asdfghjklñ', 'zxcvbnm.-_'];
 function normUrl(t) {
   t = t.trim(); if (!t) return '';
@@ -1183,13 +1184,31 @@ function normUrl(t) {
   return 'https://' + t;
 }
 createWindow({
-  id: 'tienda', cw: 1500, ch: 1240, worldW: 2.5, y: 0.03, mode: 'grid', text: '',
+  id: 'tienda', cw: 1500, ch: 1240, worldW: 2.5, y: 0.03, mode: 'grid', text: '', tab: 'juegos',
   onOpen(w) { w.mode = 'grid'; w.text = ''; w.dirty = true; },
   draw(w) {
     const c = w.ctx, cw = w.cv.width;
     c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.font = '700 60px ' + FONT; c.fillText('Tienda', 60, 70);
     btn(w, 'mode', cw - 590, 24, 310, 72, 'rgba(255,255,255,0.20)', '#fff', w.mode === 'grid' ? 'Escribir un link' : 'Volver', 32, { weight: 600 });
     if (w.mode === 'grid') {
+      btn(w, 'tabJ', 290, 24, 220, 72, w.tab === 'juegos' ? 'rgba(10,132,255,0.85)' : 'rgba(255,255,255,0.14)', '#fff', 'Juegos', 32, { weight: 700 });
+      btn(w, 'tabS', 530, 24, 220, 72, w.tab === 'sitios' ? 'rgba(10,132,255,0.85)' : 'rgba(255,255,255,0.14)', '#fff', 'Sitios', 32, { weight: 700 });
+    }
+    if (w.mode === 'grid' && w.tab === 'juegos') {
+      c.textAlign = 'left'; c.font = '500 30px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Juegos gratis. Tocá uno para jugar con tus manos.', 60, 140);
+      STORE_GAMES.forEach((gm, i) => {
+        const col = i % 4, row = Math.floor(i / 4), x = 60 + col * 345, y = 190 + row * 330;
+        btn(w, 'g' + i, x, y, 325, 300, 'rgba(255,255,255,0.12)', '#fff', null, 0, { rad: 40 });
+        const gr = c.createLinearGradient(x + 106, y + 34, x + 218, y + 146); gr.addColorStop(0, gm.c1); gr.addColorStop(1, gm.c2);
+        c.fillStyle = gr; rr(c, x + 106, y + 34, 112, 112, 30); c.fill();
+        c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = '700 64px ' + FONT; c.fillText(gm.name.charAt(0), x + 162, y + 94);
+        c.font = '700 36px ' + FONT; c.fillText(gm.name, x + 162, y + 188);
+        c.font = '500 25px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.75)';
+        const d = gm.desc || ''; c.fillText(d.slice(0, 24), x + 162, y + 232); if (d.length > 24) c.fillText(d.slice(24).trim().slice(0, 26), x + 162, y + 262);
+        const ib = gm.best; void ib;
+        c.textAlign = 'left';
+      });
+    } else if (w.mode === 'grid') {
       c.font = '500 30px ' + FONT; c.fillStyle = 'rgba(255,255,255,0.7)'; c.fillText('Sitios útiles. Tocá uno para abrirlo, o escribí el link que quieras.', 60, 140);
       for (let i = 0; i <= SITES.length; i++) {
         const col = i % 4, row = Math.floor(i / 4), x = 60 + col * 345, y = 190 + row * 330, own = i === SITES.length, st = own ? ['Tu link', '', 'Escribí una dirección web', '#0a84ff', '+'] : SITES[i];
@@ -1219,6 +1238,9 @@ createWindow({
     }
   },
   onRegion(id, w) {
+    if (id === 'tabJ') { w.tab = 'juegos'; return; }
+    if (id === 'tabS') { w.tab = 'sitios'; return; }
+    if (id.charAt(0) === 'g' && w.mode === 'grid' && w.tab === 'juegos') { const gm = STORE_GAMES[+id.slice(1)]; if (gm) { gameApp.select(gm.id); openApp(wins.juego); } return; }
     if (id === 'mode') { w.mode = w.mode === 'grid' ? 'link' : 'grid'; return; }
     if (id === 'own') { w.mode = 'link'; return; }
     if (id.charAt(0) === 's' && w.mode === 'grid') { const st = SITES[+id.slice(1)]; if (st) openApp(webApp(st[0], st[1])); return; }

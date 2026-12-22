@@ -11,6 +11,12 @@ export const GAME_LIST = [
   { id: 'simon', name: 'Simón', c1: '#ff9f43', c2: '#ee5253', how: 'Mirá la secuencia de colores y repetila tocando los círculos en el mismo orden.' },
   { id: 'piano', name: 'Piano', c1: '#f5f5f7', c2: '#8e8e99', how: 'Tocá las teclas con la mano para hacer música. Es libre: no hay puntos.' },
   { id: 'ladrillos', name: 'Ladrillos', c1: '#4cd1ff', c2: '#7b4dff', how: 'Mové la mano de izquierda a derecha para llevar la paleta y rebotar la pelota. Rompé todos los ladrillos.' },
+  // juegos de la Tienda (no estan en el menu principal)
+  { id: 'catapulta', store: true, name: 'Catapulta', c1: '#ff7a59', c2: '#c4271c', desc: 'Tirá la bola y derribá las torres', how: 'Pellizcá la bola roja, tirá hacia atrás y soltá. Mirá los puntos que muestran el camino. Derribá las torres y los bichos verdes con pocas bolas.' },
+  { id: 'alitas', store: true, name: 'Alitas', c1: '#ffe066', c2: '#2fbf71', desc: 'Volá entre los tubos', how: 'El pájaro sube y baja con la altura de tu mano. Pasá por los huecos de los tubos sin tocarlos.' },
+  { id: 'serpiente', store: true, name: 'Serpiente', c1: '#7be38f', c2: '#0e8a4f', desc: 'Comé manzanas y crecé', how: 'La serpiente sigue a tu mano. Comé las manzanas para crecer y no choques con tu propia cola.' },
+  { id: 'memoria', store: true, name: 'Memoria', c1: '#8ec5ff', c2: '#5a4bff', desc: 'Encontrá los pares', how: 'Tocá una carta con la mano para darla vuelta. Encontrá todos los pares con pocos intentos.' },
+  { id: 'meteoros', store: true, name: 'Meteoros', c1: '#9aa7ff', c2: '#1b1f5e', desc: 'Esquivá rocas en el espacio', how: 'Tu nave sigue a tu mano. Esquivá las rocas y juntá las estrellas. Tenés 3 vidas.' },
 ];
 
 const SPH = new THREE.SphereGeometry(1, 20, 14);
@@ -87,7 +93,7 @@ export function createGames(env) {
       const q = bi >= 0 ? prevH[bi] : null; if (bi >= 0) used.add(bi);
       const x = q ? q.x + (p.x - q.x) * 0.7 : p.x, y = q ? q.y + (p.y - q.y) * 0.7 : p.y;
       const vx = q ? q.vx * 0.5 + ((x - q.x) / dt) * 0.5 : 0, vy = q ? q.vy * 0.5 + ((y - q.y) / dt) * 0.5 : 0;
-      out.push({ x, y, px: q ? q.x : x, py: q ? q.y : y, vx, vy, sp: Math.hypot(vx, vy) });
+      out.push({ x, y, px: q ? q.x : x, py: q ? q.y : y, vx, vy, sp: Math.hypot(vx, vy), pin: !!h.pin });
     }
     prevH = out; H = out;
     orbs.forEach((o, i) => { const h = out[i]; o.visible = !!h && S.state !== 'over'; if (h) o.position.set(h.x, h.y, 0.05); });
@@ -396,6 +402,274 @@ export function createGames(env) {
       },
     };
     function flashLvl() { big('Nivel ' + lvl, '#fff'); setTimeout(() => big(''), 1100); }
+  };
+
+  // ====================================================== Catapulta (idea de tirar y derribar, juego propio)
+  makers.catapulta = () => {
+    const g = new THREE.Group(), bodies = [], G = 3.2, BR = 0.07, MAXPULL = 0.46;
+    let ammo = 5, lvl = 1, grabbed = false, wait = 0, over = false, settle = 0;
+    const anchor = { x: 0, y: 0 }, ball = { x: 0, y: 0, vx: 0, vy: 0, fly: false, t: 0 };
+    const ballM = new THREE.Mesh(SPH, lam(0xff4040, 0.3)); ballM.scale.setScalar(BR); g.add(ballM);
+    const ground = new THREE.Mesh(BOX, lam(0x5fbf4a)); g.add(ground);
+    const pL = new THREE.Mesh(BOX, lam(0x7a4a24)), pR = new THREE.Mesh(BOX, lam(0x7a4a24)); g.add(pL, pR);
+    const bandA = new THREE.Mesh(BOX, bas(0x3a2410)), bandB = new THREE.Mesh(BOX, bas(0x3a2410)); g.add(bandA, bandB);
+    const dots = []; for (let i = 0; i < 12; i++) { const d = new THREE.Mesh(SPH, bas(0xffffff, 0.8)); d.scale.setScalar(0.014); d.visible = false; g.add(d); dots.push(d); }
+    const gy = () => -F.hh * 0.78;
+    function band(m, ax, ay, bx, by, th) { const dx = bx - ax, dy = by - ay; m.position.set((ax + bx) / 2, (ay + by) / 2, 0.02); m.scale.set(Math.hypot(dx, dy), th, th); m.rotation.z = Math.atan2(dy, dx); }
+    function add(type, x, y, w, h) {
+      const col = type === 'wood' ? 0xc9904f : type === 'stone' ? 0x9aa3ad : 0x62d94a;
+      const m = new THREE.Mesh(type === 'enemy' ? SPH : BOX, lam(col, type === 'enemy' ? 0.2 : 0.05));
+      if (type === 'enemy') m.scale.set(w / 2, h / 2, w / 2); else m.scale.set(w, h, 0.1);
+      m.position.set(x, y, 0); g.add(m);
+      const mass = w * h * (type === 'stone' ? 16 : type === 'wood' ? 8 : 4);
+      bodies.push({ x, y, w, h, vx: 0, vy: 0, type, m: mass, hp: type === 'enemy' ? 0.7 : type === 'stone' ? 7 : 2.2, mesh: m });
+    }
+    function kill(b, pts) {
+      const i = bodies.indexOf(b); if (i < 0) return; bodies.splice(i, 1); g.remove(b.mesh);
+      burst(b.x, b.y, 0.1, b.type === 'enemy' ? 0x62d94a : b.type === 'wood' ? 0xc9904f : 0xaab, b.type === 'enemy' ? 14 : 7, 1.4);
+      tone(b.type === 'enemy' ? 330 : 200, 0.12, b.type === 'enemy' ? 'triangle' : 'square', 0.12, 0, -80); X.add(pts);
+    }
+    function tower(cx, floors, stone) {
+      let y = gy();
+      for (let f = 0; f < floors; f++) {
+        const t = f === 0 && stone ? 'stone' : 'wood';
+        add(t, cx - 0.2, y + 0.14, 0.09, 0.28); add(t, cx + 0.2, y + 0.14, 0.09, 0.28);
+        add('wood', cx, y + 0.32, 0.56, 0.08);
+        if (f === 0) add('enemy', cx, y + 0.065, 0.13, 0.13);
+        y += 0.36;
+      }
+      add('enemy', cx, y + 0.065, 0.13, 0.13);
+    }
+    function build() {
+      for (const b of bodies) g.remove(b.mesh); bodies.length = 0;
+      const hw = F.hw, n = Math.min(3, 1 + Math.floor((lvl - 1) / 2));
+      for (let i = 0; i < n; i++) tower(hw * (0.18 + (n === 1 ? 0.35 : i * (0.6 / Math.max(1, n - 1)))), 1 + (i + lvl) % 3, lvl > 1 && i % 2 === 0);
+      ground.position.set(0, gy() - 0.1, 0); ground.scale.set(hw * 2.6, 0.2, 0.2);
+      anchor.x = -hw * 0.62; anchor.y = gy() + 0.34;
+      pL.position.set(anchor.x - 0.05, (gy() + anchor.y) / 2 - 0.02, 0); pL.scale.set(0.05, anchor.y - gy() + 0.06, 0.05);
+      pR.position.set(anchor.x + 0.05, (gy() + anchor.y) / 2 - 0.02, 0); pR.scale.copy(pL.scale);
+      ammo = 5; nextBall();
+    }
+    function nextBall() { ball.fly = false; ball.x = anchor.x; ball.y = anchor.y; ball.vx = ball.vy = 0; grabbed = false; wait = 0; }
+    function launch() {
+      const px = anchor.x - ball.x, py = anchor.y - ball.y, pl = Math.hypot(px, py);
+      if (pl < 0.1) { ball.x = anchor.x; ball.y = anchor.y; return; }
+      ball.vx = px * 7.5; ball.vy = py * 7.5; ball.fly = true; ball.t = 0; ammo--; tone(300, 0.2, 'triangle', 0.15, 0, 500); settle = 0;
+    }
+    function step(dt) {
+      const gnd = gy();
+      for (const b of bodies) {
+        b.vy -= G * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+        if (b.y - b.h / 2 < gnd) { b.y = gnd + b.h / 2; if (b.type === 'enemy' && b.vy < -1.6) b.hp -= 1; b.vy = b.vy < -0.7 ? -b.vy * 0.12 : 0; b.vx *= 0.85; }
+      }
+      for (let it = 0; it < 3; it++) for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+        const a = bodies[i], b = bodies[j], dx = b.x - a.x, dy = b.y - a.y, ox = (a.w + b.w) / 2 - Math.abs(dx), oy = (a.h + b.h) / 2 - Math.abs(dy);
+        if (ox <= 0 || oy <= 0) continue;
+        const useX = ox < oy, nx = useX ? Math.sign(dx) || 1 : 0, ny = useX ? 0 : Math.sign(dy) || 1, pen = useX ? ox : oy;
+        const wa = 1 / a.m, wb = 1 / b.m, ws = wa + wb;
+        a.x -= nx * pen * wa / ws; a.y -= ny * pen * wa / ws; b.x += nx * pen * wb / ws; b.y += ny * pen * wb / ws;
+        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (vn < 0) {
+          const j = -(1.05) * vn / ws; a.vx -= nx * j * wa; a.vy -= ny * j * wa; b.vx += nx * j * wb; b.vy += ny * j * wb;
+          const imp = -vn; if (imp > 1.0) { const d = (imp - 1.0) * 0.9; if (a.type !== 'stone') a.hp -= d; if (b.type !== 'stone') b.hp -= d; }
+        }
+        if (useX) { const tv = (b.vy - a.vy) * 0.08; a.vy += tv; b.vy -= tv; } else { const tv = (b.vx - a.vx) * 0.1; a.vx += tv; b.vx -= tv; }
+      }
+      for (let i = bodies.length - 1; i >= 0; i--) { const b = bodies[i]; if (b.hp <= 0) kill(b, b.type === 'enemy' ? 100 : 15); else if (Math.abs(b.vx) < 0.02 && Math.abs(b.vy) < 0.02) { b.vx = 0; b.vy = 0; } }
+    }
+    function flight(dt) {
+      ball.t += dt; ball.vy -= G * dt; ball.x += ball.vx * dt; ball.y += ball.vy * dt;
+      const gnd = gy();
+      if (ball.y < gnd + BR) { ball.y = gnd + BR; ball.vy = Math.abs(ball.vy) > 0.6 ? -ball.vy * 0.3 : 0; ball.vx *= 0.85; }
+      for (const b of bodies.slice()) {
+        const cx = clamp(ball.x, b.x - b.w / 2, b.x + b.w / 2), cy = clamp(ball.y, b.y - b.h / 2, b.y + b.h / 2);
+        let dx = ball.x - cx, dy = ball.y - cy, d = Math.hypot(dx, dy); const rad = b.type === 'enemy' ? BR + b.w / 2 * 0.0 : BR;
+        if (d >= rad) continue;
+        if (d < 1e-5) { dx = 0; dy = 1; d = 1; } const nx = dx / d, ny = dy / d;
+        ball.x += nx * (rad - d); ball.y += ny * (rad - d);
+        const vn = (ball.vx - b.vx) * nx + (ball.vy - b.vy) * ny;
+        if (vn < 0) {
+          const mb = 3, j = -(1.25) * vn / (1 / mb + 1 / b.m);
+          ball.vx += nx * j / mb; ball.vy += ny * j / mb; b.vx -= nx * j / b.m; b.vy -= ny * j / b.m;
+          b.hp -= b.type === 'stone' ? -vn * 0.25 : -vn * 1.1; tone(160 + Math.random() * 60, 0.05, 'square', 0.08);
+        }
+      }
+      for (const b of bodies.slice()) if (b.hp <= 0) kill(b, b.type === 'enemy' ? 100 : 15);
+    }
+    return {
+      g, reset() { lvl = 1; over = false; build(); },
+      update(dt, now) {
+        const gnd = gy(); dt = Math.min(dt, 0.033);
+        const n = Math.ceil(dt / 0.0167); for (let i = 0; i < n; i++) step(dt / n);
+        const pinners = H.filter((h) => h.pin);
+        if (!ball.fly) {
+          if (!grabbed) {
+            const h = pinners.find((q) => Math.hypot(q.x - ball.x, q.y - ball.y) < 0.3);
+            if (h) { grabbed = true; tone(500, 0.06, 'sine', 0.1); }
+          }
+          if (grabbed) {
+            const h = pinners.reduce((best, q) => (!best || Math.hypot(q.x - ball.x, q.y - ball.y) < Math.hypot(best.x - ball.x, best.y - ball.y) ? q : best), null);
+            if (!h) { grabbed = false; launch(); }
+            else {
+              let dx = h.x - anchor.x, dy = h.y - anchor.y; const d = Math.hypot(dx, dy);
+              if (d > MAXPULL) { dx *= MAXPULL / d; dy *= MAXPULL / d; }
+              ball.x = anchor.x + dx; ball.y = anchor.y + dy;
+              const vx = (anchor.x - ball.x) * 7.5, vy = (anchor.y - ball.y) * 7.5;
+              dots.forEach((q, k) => { const t = (k + 1) * 0.07; q.visible = true; q.position.set(ball.x + vx * t, ball.y + vy * t - 0.5 * G * t * t, 0.03); if (q.position.y < gnd) q.visible = false; });
+            }
+          } else dots.forEach((q) => { q.visible = false; });
+          if (!grabbed) dots.forEach((q) => { q.visible = false; });
+        } else {
+          dots.forEach((q) => { q.visible = false; });
+          flight(dt);
+          const slow = Math.hypot(ball.vx, ball.vy) < 0.2 && ball.y < gnd + BR + 0.02;
+          if (slow || ball.t > 5 || ball.x > F.hw * 1.5 || ball.x < -F.hw * 1.5) { ball.fly = false; wait = 0.01; ballM.visible = false; }
+        }
+        if (!ball.fly && wait > 0) {
+          wait += dt; settle = 0;
+          const moving = bodies.some((b) => Math.abs(b.vx) > 0.05 || Math.abs(b.vy) > 0.08);
+          if (wait > 1.2 && !moving) {
+            const left = bodies.filter((b) => b.type === 'enemy').length;
+            if (!left) { X.add(50 * ammo); lvl++; big('Nivel ' + lvl, '#fff'); setTimeout(() => big(''), 1200); build(); }
+            else if (ammo <= 0) { X.end('¡Sin bolas!'); }
+            else { nextBall(); ballM.visible = true; }
+          }
+        }
+        ballM.position.set(ball.x, ball.y, 0.02);
+        const grabX = ball.x, grabY = ball.y;
+        band(bandA, anchor.x - 0.05, anchor.y + 0.02, grabX, grabY, 0.014); band(bandB, anchor.x + 0.05, anchor.y + 0.02, grabX, grabY, 0.014);
+        for (const b of bodies) b.mesh.position.set(b.x, b.y, 0);
+        const left = bodies.filter((b) => b.type === 'enemy').length;
+        X.info('Bolas ' + Math.max(0, ammo) + '   Bichos ' + left + '   Nivel ' + lvl);
+      },
+    };
+  };
+
+  // ====================================================== Alitas
+  makers.alitas = () => {
+    const g = new THREE.Group(), pipes = []; let t = 0, by = 0, vy = 0, sp = 0, passed = 0;
+    const bird = new THREE.Mesh(SPH, lam(0xffd23f, 0.3)); bird.scale.setScalar(0.07); g.add(bird);
+    const beak = new THREE.Mesh(BOX, lam(0xff8a1f)); beak.scale.set(0.5, 0.25, 0.3); beak.position.set(1.1, -0.1, 0); bird.add(beak);
+    const eye = new THREE.Mesh(SPH, bas(0x111111)); eye.scale.setScalar(0.18); eye.position.set(0.45, 0.35, 0.8); bird.add(eye);
+    const bx = () => -F.hw * 0.45;
+    function spawn() {
+      const gap = Math.max(0.42, 0.62 - passed * 0.01), cy = rnd(-F.hh * 0.45, F.hh * 0.45), x = F.hw * 1.2, H2 = F.hh * 2.2;
+      const top = new THREE.Mesh(BOX, lam(0x38b64a, 0.1)), bot = new THREE.Mesh(BOX, lam(0x38b64a, 0.1));
+      const th = H2, tcy = cy + gap / 2 + th / 2, bcy = cy - gap / 2 - th / 2;
+      top.scale.set(0.2, th, 0.12); top.position.set(x, tcy, 0); bot.scale.set(0.2, th, 0.12); bot.position.set(x, bcy, 0); g.add(top, bot);
+      pipes.push({ x, cy, gap, top, bot, done: false });
+    }
+    return {
+      g, reset() { for (const p of pipes) { g.remove(p.top); g.remove(p.bot); } pipes.length = 0; t = 0; by = 0; vy = 0; sp = 0.6; passed = 0; },
+      update(dt) {
+        t += dt; sp -= dt; if (sp <= 0) { spawn(); sp = Math.max(1.35, 1.9 - passed * 0.02); }
+        const h = H[0], speed = 0.62 + passed * 0.012;
+        if (h) { const ty = clamp(h.y, -F.hh * 0.9, F.hh * 0.9); vy = (ty - by) * 9; by += vy * dt; } else { vy -= 2.5 * dt; by += vy * dt; }
+        by = clamp(by, -F.hh * 1.0, F.hh * 1.0);
+        bird.position.set(bx(), by, 0); bird.rotation.z = clamp(vy * 0.25, -0.6, 0.6);
+        for (let i = pipes.length - 1; i >= 0; i--) {
+          const p = pipes[i]; p.x -= speed * dt; p.top.position.x = p.bot.position.x = p.x;
+          if (Math.abs(p.x - bx()) < 0.1 + 0.07 && Math.abs(by - p.cy) > p.gap / 2 - 0.07) { burst(bx(), by, 0.1, 0xffd23f, 12, 1.6); tone(120, 0.3, 'sawtooth', 0.16, 0, -60); X.end('¡Chocaste!'); return; }
+          if (!p.done && p.x < bx() - 0.12) { p.done = true; passed++; X.add(1); tone(880, 0.07, 'triangle', 0.1); }
+          if (p.x < -F.hw * 1.4) { g.remove(p.top); g.remove(p.bot); pipes.splice(i, 1); }
+        }
+        if (Math.abs(by) >= F.hh * 0.999 && !h) { X.end('¡Te caíste!'); }
+        X.info('Tubos ' + passed);
+      },
+    };
+  };
+
+  // ====================================================== Serpiente
+  makers.serpiente = () => {
+    const g = new THREE.Group(), segs = [], trail = []; let len = 8, hd = { x: 0, y: 0 }, apple = null, eaten = 0, grace = 0;
+    const SEG = 0.06, SP = 0.75;
+    const head = new THREE.Mesh(SPH, lam(0x2ecc71, 0.3)); head.scale.setScalar(0.065); g.add(head);
+    const pool = []; for (let i = 0; i < 70; i++) { const m = new THREE.Mesh(SPH, lam(i % 2 ? 0x27ae60 : 0x1e8e4e, 0.1)); m.scale.setScalar(0.052); m.visible = false; g.add(m); pool.push(m); }
+    const am = new THREE.Mesh(SPH, lam(0xff3b30, 0.4)); am.scale.setScalar(0.06); g.add(am);
+    function newApple() { apple = { x: rnd(-F.hw * 0.8, F.hw * 0.8), y: rnd(-F.hh * 0.75, F.hh * 0.75) }; am.position.set(apple.x, apple.y, 0); }
+    return {
+      g, reset() { hd = { x: 0, y: 0 }; trail.length = 0; len = 8; eaten = 0; grace = 1.2; for (let i = 0; i < 90; i++) trail.push({ x: 0, y: -i * 0.012 }); newApple(); },
+      update(dt) {
+        const h = H[0];
+        if (h) { const dx = clamp(h.x, -F.hw * 0.9, F.hw * 0.9) - hd.x, dy = clamp(h.y, -F.hh * 0.9, F.hh * 0.9) - hd.y, d = Math.hypot(dx, dy); if (d > 0.01) { const st = Math.min(d, SP * dt); hd.x += dx / d * st; hd.y += dy / d * st; } }
+        grace -= dt;
+        const last = trail[0]; if (Math.hypot(hd.x - last.x, hd.y - last.y) > 0.012) trail.unshift({ x: hd.x, y: hd.y }); if (trail.length > 1200) trail.length = 1200;
+        head.position.set(hd.x, hd.y, 0);
+        const spots = []; let acc = 0, k = 1, pr = trail[0];
+        for (let i = 1; i < trail.length && spots.length < len; i++) { acc += Math.hypot(trail[i].x - pr.x, trail[i].y - pr.y); pr = trail[i]; if (acc >= SEG * k) { spots.push(trail[i]); k++; } }
+        pool.forEach((m, i) => { const s = spots[i]; m.visible = !!s && i < len; if (s) m.position.set(s.x, s.y, 0); });
+        if (grace <= 0) for (let i = 6; i < spots.length; i++) if (Math.hypot(spots[i].x - hd.x, spots[i].y - hd.y) < 0.06) { burst(hd.x, hd.y, 0.1, 0x2ecc71, 14, 1.6); tone(110, 0.3, 'sawtooth', 0.16, 0, -50); X.end('¡Te mordiste la cola!'); return; }
+        if (Math.hypot(hd.x - apple.x, hd.y - apple.y) < 0.12) { eaten++; len = Math.min(68, len + 4); X.add(10); burst(apple.x, apple.y, 0.1, 0xff3b30, 10, 1.3); tone(660, 0.08, 'triangle', 0.12); tone(990, 0.08, 'triangle', 0.1, 0.07); newApple(); }
+        X.info('Manzanas ' + eaten);
+      },
+    };
+  };
+
+  // ====================================================== Memoria
+  makers.memoria = () => {
+    const g = new THREE.Group(), cards = []; let first = null, second = null, lock = 0, moves = 0, pairs = 0, touchLock = new Set();
+    const COLS = [0xff4d6d, 0xffa62b, 0x4cd964, 0x35c2ff, 0x9b6bff, 0xffe14d];
+    const GEO = [SPH, BOX, CYL, new THREE.ConeGeometry(1, 1.6, 24), new THREE.TorusGeometry(0.8, 0.3, 12, 24), new THREE.OctahedronGeometry(1.1)];
+    function build() {
+      for (const c of cards) g.remove(c.m); cards.length = 0;
+      const ids = []; for (let i = 0; i < 6; i++) ids.push(i, i); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+      const cw = Math.min(0.34, F.hw * 0.44), ch = cw * 1.3, gx = cw * 1.12, gyy = ch * 1.1;
+      ids.forEach((id, i) => {
+        const col = i % 4, row = Math.floor(i / 4), m = new THREE.Group();
+        const back = new THREE.Mesh(BOX, lam(0x3b4cc0, 0.25)); back.scale.set(cw, ch, 0.05); m.add(back);
+        const face = new THREE.Group(); const plate = new THREE.Mesh(BOX, lam(0xf4f4f8, 0.4)); plate.scale.set(cw, ch, 0.05); face.add(plate);
+        const sym = new THREE.Mesh(GEO[id], lam(COLS[id], 0.35)); sym.scale.setScalar(cw * 0.27); sym.position.z = 0.07; face.add(sym); face.visible = false; m.add(face);
+        m.position.set((col - 1.5) * gx, (1 - row) * gyy, 0); g.add(m);
+        cards.push({ m, back, face, id, up: false, done: false, flip: 0, x: m.position.x, y: m.position.y, r: cw * 0.5, rh: ch * 0.5 });
+      });
+    }
+    return {
+      g, reset() { first = second = null; lock = 0; moves = 0; pairs = 0; touchLock = new Set(); build(); },
+      update(dt) {
+        for (const c of cards) { c.flip = Math.max(0, c.flip - dt); const k = c.flip > 0 ? Math.abs(1 - c.flip / 0.18 * 2) : 1; c.m.scale.x = c.flip > 0 ? Math.max(0.05, Math.abs(1 - 2 * (1 - c.flip / 0.18)) ) : 1; c.face.visible = c.up || c.done; c.back.visible = !(c.up || c.done); void k; }
+        if (lock > 0) { lock -= dt; if (lock <= 0) { if (first && second) { if (first.id === second.id) { first.done = second.done = true; pairs++; X.add(30); tone(784, 0.12, 'triangle', 0.14); tone(988, 0.15, 'triangle', 0.14, 0.1); burst(first.x, first.y, 0.1, COLS[first.id], 8, 1.2); burst(second.x, second.y, 0.1, COLS[second.id], 8, 1.2); } else { first.up = second.up = false; first.flip = second.flip = 0.18; } } first = second = null; if (pairs >= 6) { X.add(Math.max(0, 100 - moves * 5)); X.end('¡Completaste todo en ' + moves + ' intentos!'); } } }
+        else for (const c of cards) {
+          const h = H.find((q) => Math.abs(q.x - c.x) < c.r && Math.abs(q.y - c.y) < c.rh);
+          if (h && !c.up && !c.done && !touchLock.has(c)) {
+            c.up = true; c.flip = 0.18; tone(520 + c.id * 40, 0.06, 'sine', 0.1); touchLock.add(c);
+            if (!first) first = c; else { second = c; moves++; lock = 0.9; }
+            break;
+          }
+          if (!h) touchLock.delete(c);
+        }
+        X.info('Pares ' + pairs + '/6   Intentos ' + moves);
+      },
+    };
+  };
+
+  // ====================================================== Meteoros
+  makers.meteoros = () => {
+    const g = new THREE.Group(), rocks = [], stars = []; let t = 0, lives = 3, inv = 0, sp = 0, ss = 0, sx = 0, sy = 0;
+    const ship = new THREE.Group(); const body = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.2, 14), lam(0xdde6ff, 0.35)); ship.add(body);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.1, 10), bas(0xff9a3c)); flame.rotation.x = Math.PI; flame.position.y = -0.14; ship.add(flame);
+    const wing = new THREE.Mesh(BOX, lam(0x5a6bff, 0.3)); wing.scale.set(0.2, 0.03, 0.03); wing.position.y = -0.05; ship.add(wing); g.add(ship);
+    const RG = new THREE.IcosahedronGeometry(1, 0), SG = new THREE.OctahedronGeometry(1, 0);
+    return {
+      g, reset() { for (const r of rocks) g.remove(r.m); for (const s of stars) g.remove(s.m); rocks.length = 0; stars.length = 0; t = 0; lives = 3; inv = 0; sp = 0.5; ss = 2; sx = 0; sy = -F.hh * 0.5; },
+      update(dt) {
+        t += dt; const h = H[0];
+        if (h) { sx += (clamp(h.x, -F.hw * 0.95, F.hw * 0.95) - sx) * Math.min(1, dt * 12); sy += (clamp(h.y, -F.hh * 0.95, F.hh * 0.95) - sy) * Math.min(1, dt * 12); }
+        ship.position.set(sx, sy, 0); inv -= dt; ship.visible = inv <= 0 || Math.floor(inv * 10) % 2 === 0; flame.scale.y = 0.8 + Math.random() * 0.5;
+        sp -= dt; if (sp <= 0) { const r = rnd(0.07, 0.17), m = new THREE.Mesh(RG, lam(0x8a8f9c, 0.1)); m.scale.setScalar(r); m.position.set(rnd(-F.hw, F.hw), F.hh * 1.1, 0); g.add(m); rocks.push({ m, r, v: rnd(0.5, 0.9) + t * 0.01, w: rnd(-2, 2) }); sp = Math.max(0.25, 0.75 - t * 0.008); }
+        ss -= dt; if (ss <= 0) { const m = new THREE.Mesh(SG, lam(0xffe14d, 0.7)); m.scale.setScalar(0.06); m.position.set(rnd(-F.hw * 0.9, F.hw * 0.9), F.hh * 1.1, 0); g.add(m); stars.push({ m, v: rnd(0.45, 0.7) }); ss = rnd(1.8, 3.2); }
+        for (let i = rocks.length - 1; i >= 0; i--) {
+          const r = rocks[i]; r.m.position.y -= r.v * dt; r.m.rotation.x += r.w * dt; r.m.rotation.y += r.w * 0.7 * dt;
+          if (inv <= 0 && Math.hypot(r.m.position.x - sx, r.m.position.y - sy) < r.r + 0.07) { lives--; inv = 1.4; burst(sx, sy, 0.1, 0xff8a3c, 16, 2); tone(100, 0.35, 'sawtooth', 0.18, 0, -50); if (lives <= 0) { X.end('¡Sin vidas!'); return; } }
+          if (r.m.position.y < -F.hh * 1.2) { g.remove(r.m); rocks.splice(i, 1); X.add(1); }
+        }
+        for (let i = stars.length - 1; i >= 0; i--) {
+          const s = stars[i]; s.m.position.y -= s.v * dt; s.m.rotation.y += 3 * dt;
+          if (Math.hypot(s.m.position.x - sx, s.m.position.y - sy) < 0.15) { X.add(5); burst(s.m.position.x, s.m.position.y, 0.1, 0xffe14d, 8, 1.3); tone(1046, 0.07, 'triangle', 0.1); tone(1318, 0.07, 'triangle', 0.1, 0.06); g.remove(s.m); stars.splice(i, 1); }
+          else if (s.m.position.y < -F.hh * 1.2) { g.remove(s.m); stars.splice(i, 1); }
+        }
+        X.info('Vidas ' + Math.max(0, lives));
+      },
+    };
   };
 
   // ====================================================== marco comun
