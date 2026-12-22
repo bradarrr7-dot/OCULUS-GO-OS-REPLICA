@@ -80,7 +80,7 @@ export async function createHand3D(url) {
   const rBasis = basis(restA, restB);
   const restLen = restA.length();
   const Rp = new THREE.Quaternion(), mT = new THREE.Matrix4(), swing = new THREE.Quaternion(), q2 = new THREE.Quaternion();
-  const a1 = new THREE.Vector3(), b1 = new THREE.Vector3(), b2 = new THREE.Vector3(), d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), pos = new THREE.Vector3();
+  const wT2 = new THREE.Vector3(), aZ = new THREE.Vector3(), bZ = new THREE.Vector3(), wTmp = new THREE.Vector3(), a1 = new THREE.Vector3(), b1 = new THREE.Vector3(), b2 = new THREE.Vector3(), d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), pos = new THREE.Vector3();
   const P = Array.from({ length: 25 }, () => new THREE.Vector3());
   const lastSwing = new THREE.Quaternion();
   // pts: 21 puntos (metros, espacio de la camara). Si un dedo tiene datos raros no revienta: se sigue con lo que haya.
@@ -99,13 +99,24 @@ export async function createHand3D(url) {
     mT.copy(basis(a1, b1)).multiply(new THREE.Matrix4().copy(rBasis).transpose());
     Rp.setFromRotationMatrix(mT);
     let s = a1.length() / restLen;
-    const kk = 1 - Math.exp(-Math.min(0.1, dt || 0.033) * 16);
-    if (fresh || !sRp) { sRp = Rp.clone(); sS = s; } else { sRp.slerp(Rp, kk); sS += (s - sS) * kk * 0.6; }
+    // la muneca y el antebrazo cuelgan de esta orientacion: quieta se suaviza fuerte, y rapida casi sin retraso
+    const dtc = Math.min(0.1, dt || 0.033);
+    if (fresh || !sRp) { sRp = Rp.clone(); sS = s; }
+    else {
+      const ang = sRp.angleTo(Rp), kk = 1 - Math.exp(-dtc * (2.2 + ang * 45));
+      sRp.slerp(Rp, kk); sS += (s - sS) * (1 - Math.exp(-dtc * 2.5));
+    }
     Rp.copy(sRp); s = sS;
+    // la muneca se ubica desde los 4 nudillos y la orientacion ya suave (el punto de la muneca de MediaPipe es el mas inestable)
+    wTmp.copy(restA).multiplyScalar(s).applyQuaternion(Rp);
+    wT2.copy(pts[0]).add(a1).sub(wTmp); wTmp.copy(wT2);        // nudillos (promedio) menos el vector muneca-nudillos ya suavizado
+    P[0].lerp(wTmp, 0.8);
+    [5, 10, 15, 20].forEach((m, k) => P[m].copy(P[0]).lerp(pts[Math.abs(LM[m])], tFrac[k]));
     for (let i = 0; i < 25; i++) {
       const b = bones[i];
       b.position.copy(P[i]); b.scale.setScalar(s);
       q2.copy(Rp).multiply(restQ[i]);
+      if (i === 5 || i === 10 || i === 15 || i === 20) { b.quaternion.copy(q2); continue; }   // los metacarpos van rigidos con la palma: asi la base de la mano no tiembla
       if (restDir[i]) {
         d1.copy(restDir[i]).applyQuaternion(Rp);
         d2.copy(P[NEXT_FIX[i]]).sub(P[i]);
