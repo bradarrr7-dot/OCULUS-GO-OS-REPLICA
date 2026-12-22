@@ -40,6 +40,15 @@ export async function createHand3D(url) {
   const bones = sk.joints.map((j) => nodes[j]);
   const inv = bones.map((_, i) => new THREE.Matrix4().fromArray(ibm, i * 16));
   const mat = new THREE.MeshStandardMaterial({ color: 0xdfe3ea, roughness: 0.55, metalness: 0.0, side: THREE.DoubleSide, transparent: true, opacity: 1 });
+  // modo "fantasma": cuerpo casi blanco y transparente, con borde gris claro (mas cerca del blanco que del negro)
+  const ghost = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, transparent: true, opacity: 0.25, depthTest: false, depthWrite: false });
+  ghost.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>',
+      `float fr = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 1.6);
+       outgoingLight = mix(outgoingLight * 0.9 + vec3(0.18), vec3(0.74, 0.76, 0.80), fr);
+       diffuseColor.a = mix(diffuseColor.a, 0.92, fr);
+       #include <opaque_fragment>`);
+  };
   const mesh = new THREE.SkinnedMesh(geo, mat); mesh.frustumCulled = false;
   const scn = json.scenes[json.scene || 0];
   const rootObj = new THREE.Group();
@@ -65,25 +74,34 @@ export async function createHand3D(url) {
     const x = a.clone().normalize(), z = new THREE.Vector3().crossVectors(a, b).normalize(), y = new THREE.Vector3().crossVectors(z, x);
     return new THREE.Matrix4().makeBasis(x, y, z);
   }
-  const rBasis = basis(rest[11].clone().sub(rest[0]), rest[20].clone().sub(rest[6]));
-  const restLen = rest[11].distanceTo(rest[0]);
+  const kn = [6, 11, 16, 21];
+  const restA = kn.reduce((a, i) => a.add(rest[i]), new THREE.Vector3()).multiplyScalar(0.25).sub(rest[0]);
+  const restB = rest[16].clone().add(rest[21]).multiplyScalar(0.5).sub(rest[6].clone().add(rest[11]).multiplyScalar(0.5));
+  const rBasis = basis(restA, restB);
+  const restLen = restA.length();
   const Rp = new THREE.Quaternion(), mT = new THREE.Matrix4(), swing = new THREE.Quaternion(), q2 = new THREE.Quaternion();
-  const a1 = new THREE.Vector3(), b1 = new THREE.Vector3(), d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), pos = new THREE.Vector3();
+  const a1 = new THREE.Vector3(), b1 = new THREE.Vector3(), b2 = new THREE.Vector3(), d1 = new THREE.Vector3(), d2 = new THREE.Vector3(), pos = new THREE.Vector3();
   const P = Array.from({ length: 25 }, () => new THREE.Vector3());
   const lastSwing = new THREE.Quaternion();
   // pts: 21 puntos (metros, espacio de la camara). Si un dedo tiene datos raros no revienta: se sigue con lo que haya.
-  function pose(pts) {
+  let sRp = null, sS = 0, sStamp = 0;
+  function pose(pts, dt, fresh) {
     // posiciones de las 25 articulaciones
     for (let i = 0; i < 25; i++) {
       if (LM[i] >= 0 || i === 0) P[i].copy(pts[Math.abs(LM[i])]);
     }
     [5, 10, 15, 20].forEach((m, k) => P[m].copy(pts[0]).lerp(pts[Math.abs(LM[m])], tFrac[k]));
     // orientacion de la palma a partir de la muneca, el dedo medio y el ancho de la palma
-    a1.copy(pts[9]).sub(pts[0]); b1.copy(pts[17]).sub(pts[5]);
+    // la palma usa los 4 nudillos (no solo uno): asi el menique y la base de la mano no tiemblan
+    a1.set(0, 0, 0).add(pts[5]).add(pts[9]).add(pts[13]).add(pts[17]).multiplyScalar(0.25).sub(pts[0]);
+    b1.copy(pts[13]).add(pts[17]).multiplyScalar(0.5).sub(b2.copy(pts[5]).add(pts[9]).multiplyScalar(0.5));
     if (a1.lengthSq() < 1e-12 || b1.lengthSq() < 1e-12) return;
     mT.copy(basis(a1, b1)).multiply(new THREE.Matrix4().copy(rBasis).transpose());
     Rp.setFromRotationMatrix(mT);
-    const s = a1.length() / restLen;
+    let s = a1.length() / restLen;
+    const kk = 1 - Math.exp(-Math.min(0.1, dt || 0.033) * 16);
+    if (fresh || !sRp) { sRp = Rp.clone(); sS = s; } else { sRp.slerp(Rp, kk); sS += (s - sS) * kk * 0.6; }
+    Rp.copy(sRp); s = sS;
     for (let i = 0; i < 25; i++) {
       const b = bones[i];
       b.position.copy(P[i]); b.scale.setScalar(s);
@@ -98,5 +116,11 @@ export async function createHand3D(url) {
       }
     }
   }
-  return { root: rootObj, mesh, mat, pose };
+  function setMode(ghostOn, alpha) {
+    const m = ghostOn ? ghost : mat;
+    if (mesh.material !== m) mesh.material = m;
+    mesh.renderOrder = ghostOn ? 7 : 0;
+    if (ghostOn) ghost.opacity = alpha;
+  }
+  return { root: rootObj, mesh, mat, pose, setMode };
 }

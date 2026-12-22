@@ -1434,25 +1434,31 @@ function cycleEnv() {
 }
 const _pc = [], _p3 = new THREE.Vector3();
 for (let i = 0; i < 21; i++) _pc.push(new THREE.Vector3());
+const euro3 = [0, 1].map(() => Array.from({ length: 21 }, () => [{}, {}, {}]));
+let h3Last = 0;
 function updateHands3d(now) {
-  hands3d.group.visible = envIdx >= 0 && hands3d.ready;
-  if (!hands3d.group.visible) return;
+  if (!hands3d.ready) { if (hand.ever && !hands3d.loading) loadHands3d(); hands3d.group.visible = false; return; }
+  const dt3 = Math.min(0.1, (now - h3Last) / 1000); h3Last = now;
+  hands3d.group.visible = true;
   hands3d.group.position.copy(centerCam.position); hands3d.group.quaternion.copy(headQ);
   const live = hand.SS && now - hand.t < 350;
-  const D = 0.45, tn = Math.tan(FOV * Math.PI / 360), cs = coverScale();
+  const inEnv = envIdx >= 0, D = inEnv ? 0.45 : 1.5, tn = Math.tan(FOV * Math.PI / 360), cs = coverScale();
   const kz = 2 * tn * eyeAsp * D / Math.max(0.3, cs.sx);
   hands3d.list.forEach((o, k) => {
     const S = live ? hand.SS[k] : null;
-    o.wrap.visible = !!S;
-    if (!S) return;
+    if (!S) { o.wrap.visible = false; o.was = false; return; }
+    const fresh = !o.was; o.was = true; o.wrap.visible = true;
+    o.h.setMode(!inEnv, 0.18 + handA * 0.6);
     const lab = hand.labs && hand.labs[k];
     const right = lab ? ((lab === 'Left') !== handSwap) : true;
     for (let i = 0; i < 21; i++) {
-      const q = S[i], n = handToNdc(q.x, q.y), dd = Math.max(0.15, D + (q.z || 0) * kz);
+      const f3 = euro3[k][i], q0 = S[i];
+      const q = { x: oneEuro(f3[0], q0.x, now, 1.6, 10), y: oneEuro(f3[1], q0.y, now, 1.6, 10), z: oneEuro(f3[2], q0.z || 0, now, 0.5, 4) };   // la profundidad es la mas ruidosa: se suaviza mas
+      const n = handToNdc(q.x, q.y), dd = Math.max(0.15, D + (q.z || 0) * kz * 0.7);
       _pc[i].set(n.x * tn * eyeAsp * dd * (right ? 1 : -1), n.y * tn * dd, -dd);
     }
     o.wrap.scale.x = right ? 1 : -1;
-    o.h.pose(_pc);
+    o.h.pose(_pc, dt3, fresh);
   });
 }
 
@@ -1501,7 +1507,7 @@ function drawHand() {
 }
 function updateHandVisual(now) {
   updateHands3d(now);
-  if (envIdx >= 0 && hands3d.ready) { if (handDrawn) { handMesh.visible = false; handDrawn = false; } return; }
+  if (hands3d.ready) { if (handDrawn) { handMesh.visible = false; handDrawn = false; } return; }
   const live = hand.S && now - hand.t < 350;
   if (live && hand.dirty) { hand.dirty = false; drawHand(); }
   else if (!live && handDrawn) { handCv.getContext('2d').clearRect(0, 0, handCv.width, handCv.height); handTex.needsUpdate = true; handMesh.visible = false; handDrawn = false; }
