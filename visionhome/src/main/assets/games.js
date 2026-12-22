@@ -282,7 +282,8 @@ export function createGames(env) {
 
   makers.hockey = () => {
     const g = new THREE.Group(); let pv = { x: 0, y: 0, vx: 0, vy: 0 }, ai = { x: 0.5, y: 0, vx: 0, vy: 0 }, me = { x: -0.5, y: 0, vx: 0, vy: 0 }, sa = 0, sb = 0, serve = 0, wallT = 0;
-    const W = () => F.hw * 0.72, Hh = () => F.hh * 0.78, PR = 0.13, UR = 0.085, GOAL = () => Hh() * 0.38;
+    let PR = 0.13, UR = 0.085;
+    const W = () => F.hw * 0.95, Hh = () => Math.min(F.hh * 0.78, W() * 0.62), GOAL = () => Hh() * 0.38;
     const table = new THREE.Mesh(PLN, lam(0x14405e, 0.25)); table.position.z = -0.03; g.add(table);
     const mid = new THREE.Mesh(BOX, bas(0xffffff, 0.35)); mid.scale.set(0.012, 1, 0.005); g.add(mid);
     const walls = []; for (let i = 0; i < 6; i++) { const w = new THREE.Mesh(BOX, bas(i < 2 ? 0xffffff : 0xff5f5f, 0.9)); g.add(w); walls.push(w); }
@@ -290,6 +291,7 @@ export function createGames(env) {
     const pm = new THREE.Mesh(CYL, lam(0x35c2ff, 0.6)); pm.rotation.x = Math.PI / 2; pm.scale.set(PR, 0.05, PR); g.add(pm);
     const pa = new THREE.Mesh(CYL, lam(0xff5f7a, 0.6)); pa.rotation.x = Math.PI / 2; pa.scale.set(PR, 0.05, PR); g.add(pa);
     function layout() {
+      { const k = clamp(Hh() / 0.42, 0.5, 1); PR = 0.13 * k; UR = 0.085 * k; puck.scale.set(UR, 0.03, UR); pm.scale.set(PR, 0.05, PR); pa.scale.set(PR, 0.05, PR); }
       table.scale.set(W() * 2, Hh() * 2, 1); mid.scale.y = Hh() * 2; const w = W(), h = Hh(), gl = GOAL(), t0 = 0.03;
       const wl = [[0, h, w * 2, t0], [0, -h, w * 2, t0], [-w, (h + gl) / 2, t0, h - gl], [-w, -(h + gl) / 2, t0, h - gl], [w, (h + gl) / 2, t0, h - gl], [w, -(h + gl) / 2, t0, h - gl]];
       wl.forEach((q, i) => { walls[i].position.set(q[0], q[1], 0); walls[i].scale.set(q[2], q[3], 0.05); });
@@ -683,9 +685,10 @@ export function createGames(env) {
   }
   function place() {
     const D = 1.5, vh = Math.tan(centerCam.fov * Math.PI / 360) * D;
-    F.hh = vh * 0.78; F.hw = Math.min(vh * Math.max(0.9, centerCam.aspect) * 0.56, 1.6);
+    // el campo queda entre el borde derecho de la ventana del juego (a la izquierda) y el borde derecho de la vista
+    const lx = -0.58, rx = vh * Math.max(0.9, centerCam.aspect) * 0.95; F.hh = vh * 0.78; F.hw = Math.min((rx - lx) / 2, 1.6); const shift = Math.max(0.05, (lx + rx) / 2);
     const f = new THREE.Vector3(); centerCam.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-4) f.set(0, 0, -1); f.normalize();
-    group.position.copy(eye).addScaledVector(f, D).addScaledVector(new THREE.Vector3(-f.z, 0, f.x), 0.28); group.position.y = eye.y; group.rotation.set(0, Math.atan2(-f.x, -f.z), 0); group.updateMatrixWorld(true);
+    group.position.copy(eye).addScaledVector(f, D).addScaledVector(new THREE.Vector3(-f.z, 0, f.x), shift); group.position.y = eye.y; group.rotation.set(0, Math.atan2(-f.x, -f.z), 0); group.updateMatrixWorld(true);
   }
   function restart() {
     place(); S.score = 0; S.msg = ''; S.left = 0; S._l = 0; S.state = cur && curId === 'piano' ? 'play' : 'count'; cdT = 3; cdN = 3; S.best = bests[curId] || 0; prevH = []; H = [];
