@@ -2,6 +2,8 @@ import * as THREE from './lib/three.module.min.js';
 import { createDraw, BRUSHES, PER_PAGE, hsv } from './draw.js';
 import { createDisarm } from './disarm.js';
 import { createGames, GAME_LIST } from './games.js';
+import { createEnvs } from './env.js';
+import { createHand3D } from './hand3d.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -39,6 +41,8 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const overlayScene = new THREE.Scene();
+const envs = createEnvs(scene);
+let envIdx = -1;
 const eyeCams = [new THREE.PerspectiveCamera(FOV, 1, 0.05, 60), new THREE.PerspectiveCamera(FOV, 1, 0.05, 60)];
 const centerCam = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
 const overlayCam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
@@ -142,6 +146,11 @@ const G = {
     c.fillStyle = 'rgba(255,255,255,0.6)'; rr(c, -20, -78, 40, 24, 8); c.fill();
     c.fillStyle = WHITE; c.beginPath(); c.moveTo(-20, 38); c.lineTo(20, 38); c.lineTo(0, 78); c.closePath(); c.fill(); c.restore();
     c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 9; c.lineCap = 'round'; c.beginPath(); c.moveTo(44, 190); c.bezierCurveTo(70, 150, 96, 220, 124, 186); c.stroke();
+  },
+  fondos(c) {
+    c.fillStyle = 'rgba(255,255,255,0.95)'; c.beginPath(); c.arc(176, 92, 22, 0, TAU); c.fill();
+    c.fillStyle = WHITE; c.beginPath(); c.moveTo(34, 196); c.lineTo(100, 106); c.lineTo(138, 154); c.lineTo(170, 126); c.lineTo(226, 196); c.closePath(); c.fill();
+    c.fillStyle = 'rgba(255,255,255,0.6)'; c.beginPath(); c.moveTo(34, 196); c.lineTo(72, 150); c.lineTo(108, 196); c.closePath(); c.fill();
   },
   desarme(c) {
     c.fillStyle = WHITE; rr(c, 40, 118, 70, 44, 10); c.fill(); rr(c, 150, 118, 70, 44, 10); c.fill();
@@ -423,7 +432,7 @@ const APPS = [
   ['Tienda', '#4cc3ff', '#1f6fe0', G.tienda], ['Ajustes', '#a7adb8', '#5b616c', G.ajustes],
   ['Reloj', '#34343a', '#0c0c0e', G.reloj], ['Calculadora', '#ffb347', '#e07a00', G.calculadora],
   ['Fotos', '#ffb347', '#ff5e62', G.fotos], ['Dibujo', '#ff9ad5', '#9b4dff', G.dibujo],
-  ['Desarme', '#7fe3f5', '#2a63d8', G.desarme],
+  ['Desarme', '#7fe3f5', '#2a63d8', G.desarme], ['Fondos', '#8be28b', '#1c8f6b', G.fondos],
 ];
 for (const gm of GAME_LIST) {
   APPS.push([gm.name, gm.c1, gm.c2, G['g_' + gm.id]]);
@@ -441,7 +450,7 @@ const swipe = { x0: 0, p0: 0, act: false, vel: 0, lastX: 0 };
   APPS.forEach((a, k) => {
     const pg = Math.floor(k / PER_PG), sl = k % PER_PG, row = ROWS[Math.floor(sl / 4)], th = row.thetas[sl % 4];
     const ab = addButton({ label: a[0], c1: a[1], c2: a[2], glyph: a[3], theta: th, y: row.y, size: 0.52,
-      onPress: () => { if (APP_WIN[a[0]]) openApp(APP_WIN[a[0]]()); else flash(a[0] + ' (aún sin conectar)'); } });
+      onPress: () => { if (a[0] === 'Fondos') cycleEnv(); else if (APP_WIN[a[0]]) openApp(APP_WIN[a[0]]()); else flash(a[0] + ' (aún sin conectar)'); } });
     ab.page = pg; ab.slotTh = th; ab.slotY = row.y;
     appButtons.push(ab);
   });
@@ -1264,7 +1273,8 @@ createWindow({
       lab('Centrar con la mano (medio segundo)', 350);
       btn(w, 'rev', x0, 390, 900, 100, 'rgba(255,255,255,0.16)', '#fff', palmFlip ? 'Pellizco con el dorso hacia la cámara' : 'Pellizco con la palma hacia la cámara', 34, { weight: 600, rad: 30 });
       btn(w, 'snd', x0, 530, 700, 100, soundOn ? 'rgba(10,132,255,0.62)' : 'rgba(255,255,255,0.16)', '#fff', 'Sonido de los juegos: ' + (soundOn ? 'sí' : 'no'), 36, { weight: 600, rad: 30 });
-      small('Para cambiar de página del menú, pellizcá en un lugar vacío y deslizá la mano hacia los costados.', 700);
+      btn(w, 'hsw', x0, 650, 900, 100, 'rgba(255,255,255,0.16)', '#fff', handSwap ? 'Manos 3D: izquierda y derecha cambiadas' : 'Manos 3D: izquierda y derecha normal', 32, { weight: 600, rad: 30 });
+      small('Para cambiar de página del menú, pellizcá en un lugar vacío y deslizá la mano hacia los costados.', 790);
     } else {
       lab('Spatial Home', 140);
       small('Apps y juegos para VR box con la cámara de fondo y control con las manos. Los juegos son de 3 grados de libertad: giran con tu cabeza, no con tus pasos.', 200);
@@ -1283,6 +1293,7 @@ createWindow({
     if (id === 'sp' || id === 'sm') { cfg.sep = clamp(cfg.sep + (id === 'sp' ? -0.01 : 0.01), -0.15, 0.15); store.set('sep', cfg.sep); applyLensUniforms(); return; }
     if (id === 'center') { recenter(); flash('Menú centrado'); return; }
     if (id === 'rev') { palmFlip = !palmFlip; store.set('rev', palmFlip ? 1 : 0); return; }
+    if (id === 'hsw') { handSwap = !handSwap; store.set('hs', handSwap ? 1 : 0); return; }
     if (id === 'snd') { soundOn = !soundOn; store.set('snd', soundOn ? 1 : 0); }
   },
 });
@@ -1399,6 +1410,52 @@ function setHud(text) {
   hudTex.needsUpdate = true;
 }
 
+// ------------------------------------------------------------------ fondos 3D (la app Fondos no abre ventana: cambia el fondo)
+let handSwap = store.get('hs', 0) === 1;
+const hands3d = { ready: false, loading: false, list: [], group: new THREE.Group() };
+scene.add(hands3d.group);
+async function loadHands3d() {
+  if (hands3d.ready || hands3d.loading) return;
+  hands3d.loading = true;
+  try {
+    for (let k = 0; k < 2; k++) {
+      const h = await createHand3D('hand3d/right.glb');
+      const wrap = new THREE.Group(); wrap.add(h.root); wrap.visible = false; hands3d.group.add(wrap);
+      hands3d.list.push({ h, wrap });
+    }
+    hands3d.ready = true;
+  } catch (e) { handsErr = 'Mano 3D: ' + String(e && e.message || e).slice(0, 40); }
+}
+function cycleEnv() {
+  envIdx = envIdx + 1 >= envs.count ? -1 : envIdx + 1;
+  envs.show(envIdx); bg.visible = envIdx < 0;
+  if (envIdx >= 0) loadHands3d();
+  flash('Fondo: ' + envs.name(envIdx));
+}
+const _pc = [], _p3 = new THREE.Vector3();
+for (let i = 0; i < 21; i++) _pc.push(new THREE.Vector3());
+function updateHands3d(now) {
+  hands3d.group.visible = envIdx >= 0 && hands3d.ready;
+  if (!hands3d.group.visible) return;
+  hands3d.group.position.copy(centerCam.position); hands3d.group.quaternion.copy(headQ);
+  const live = hand.SS && now - hand.t < 350;
+  const D = 0.45, tn = Math.tan(FOV * Math.PI / 360), cs = coverScale();
+  const kz = 2 * tn * eyeAsp * D / Math.max(0.3, cs.sx);
+  hands3d.list.forEach((o, k) => {
+    const S = live ? hand.SS[k] : null;
+    o.wrap.visible = !!S;
+    if (!S) return;
+    const lab = hand.labs && hand.labs[k];
+    const right = lab ? ((lab === 'Left') !== handSwap) : true;
+    for (let i = 0; i < 21; i++) {
+      const q = S[i], n = handToNdc(q.x, q.y), dd = Math.max(0.15, D + (q.z || 0) * kz);
+      _pc[i].set(n.x * tn * eyeAsp * dd * (right ? 1 : -1), n.y * tn * dd, -dd);
+    }
+    o.wrap.scale.x = right ? 1 : -1;
+    o.h.pose(_pc);
+  });
+}
+
 // ------------------------------------------------------------------ mano gris (como en Quest)
 let handCv = document.createElement('canvas');
 let handTex = null;
@@ -1443,6 +1500,8 @@ function drawHand() {
   handMesh.visible = true; handDrawn = true;
 }
 function updateHandVisual(now) {
+  updateHands3d(now);
+  if (envIdx >= 0 && hands3d.ready) { if (handDrawn) { handMesh.visible = false; handDrawn = false; } return; }
   const live = hand.S && now - hand.t < 350;
   if (live && hand.dirty) { hand.dirty = false; drawHand(); }
   else if (!live && handDrawn) { handCv.getContext('2d').clearRect(0, 0, handCv.width, handCv.height); handTex.needsUpdate = true; handMesh.visible = false; handDrawn = false; }
@@ -1572,10 +1631,10 @@ function onHands(res) {
   const nowT = performance.now();
   // posturas suavizadas de cada mano (para dibujarlas)
   const fresh = !hand.SS || hand.SS.length !== an.length || nowT - hand.t > 350;
-  if (fresh) hand.SS = an.map((a) => a.L.map((q) => ({ x: q.x, y: q.y })));
-  else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { const dd = Math.hypot(a.L[i2].x - S[i2].x, a.L[i2].y - S[i2].y), kk = Math.min(0.9, 0.35 + dd * 18); S[i2].x += (a.L[i2].x - S[i2].x) * kk; S[i2].y += (a.L[i2].y - S[i2].y) * kk; } });
+  if (fresh) hand.SS = an.map((a) => a.L.map((q) => ({ x: q.x, y: q.y, z: q.z || 0 })));
+  else an.forEach((a, k) => { const S = hand.SS[k]; for (let i2 = 0; i2 < 21; i2++) { const dd = Math.hypot(a.L[i2].x - S[i2].x, a.L[i2].y - S[i2].y), kk = Math.min(0.9, 0.35 + dd * 18); S[i2].x += (a.L[i2].x - S[i2].x) * kk; S[i2].y += (a.L[i2].y - S[i2].y) * kk; S[i2].z += ((a.L[i2].z || 0) - S[i2].z) * kk; } });
   hand.S = hand.SS[Math.min(pi, hand.SS.length - 1)];
-  hand.n = an.length;
+  hand.n = an.length; hand.labs = labs.slice(0, an.length);
   hand.hs = an.map((a) => ({ x: a.cx, y: a.cy, sz: a.size, pin: a.raw < 0.34 * pinchK && a.ok, gx: a.L[8].x, gy: a.L[8].y }));
   hand.dirty = true;
   hand.t = nowT; hand.ever = true; handCount++;
@@ -1839,6 +1898,7 @@ function frame() {
   if (curMod && modIn) curMod.update(dt, now, modIn);
   animateButtons(dt);
   updateWindows(dt, now);
+  envs.update(dt, now);
   updateHud(now);
   updateHandVisual(now);
   updateDbg(now);
@@ -1872,7 +1932,7 @@ resize();
 startCamera();
 if (!Q.has('noinicio')) openApp(wins.inicio);
 frame();
-window.__app = { drawApp, disarmApp, gameApp, appButtons, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get holdDone() { return holdDone; }, get palmFlip() { return palmFlip; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
+window.__app = { cycleEnv, get envIdx() { return envIdx; }, get hands3d() { return hands3d; }, drawApp, disarmApp, gameApp, appButtons, get page() { return pageTarget; }, get pageT() { return pageT; }, get handMode() { return handMode; }, set handMode(v) { handMode = v; }, get curMod() { return curMod; }, eyePos, ar, get bgTexIsAr() { return bgMat.uniforms.tVideo.value === arTex; }, wins, winState, get rootYaw() { return root.rotation.y; }, openApp, closeApp, calc, calcPress, photos, get holdT() { return holdT; }, get holdDone() { return holdDone; }, get palmFlip() { return palmFlip; }, get scrolling() { return !!(winState.cur && winState.cur.holding); },
   regionNdc(win, id) {
     const w = wins[win], r = w.regions.find((q) => q.id === id); if (!r) return null;
     const px = ((r.x + r.w / 2) / w.cv.width - 0.5) * w.worldW, py = (0.5 - (r.y + r.h / 2) / w.cv.height) * w.worldH;
