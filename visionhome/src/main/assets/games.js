@@ -538,7 +538,7 @@ export function createGames(env) {
           }
         }
         ballM.position.set(ball.x, ball.y, 0.02);
-        const grabX = ball.x, grabY = ball.y;
+        const grabX = grabbed ? ball.x : anchor.x, grabY = grabbed ? ball.y : anchor.y;   // sin agarrar, la goma queda floja
         band(bandA, anchor.x - 0.05, anchor.y + 0.02, grabX, grabY, 0.014); band(bandB, anchor.x + 0.05, anchor.y + 0.02, grabX, grabY, 0.014);
         for (const b of bodies) b.mesh.position.set(b.x, b.y, 0);
         const left = bodies.filter((b) => b.type === 'enemy').length;
